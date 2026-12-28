@@ -643,6 +643,71 @@ index 1111111..2222222 100644\n\
 }
 
 #[test]
+fn cli_fail_on_warning_exit_codes() {
+    // Override a non-blocking config so ignoring the flag can't pass by default.
+    let config = NamedTempFile::new().unwrap();
+    std::fs::write(config.path(), "fail_on = \"never\"\n").unwrap();
+    let run = |diff: &str, code: i32| {
+        let output = Command::cargo_bin("testwash")
+            .unwrap()
+            .arg("--config")
+            .arg(config.path())
+            .args(["--fail-on", "warning", "--format", "json"])
+            .write_stdin(diff)
+            .assert()
+            .code(code);
+        serde_json::from_slice::<testwash::model::Report>(&output.get_output().stdout).unwrap()
+    };
+
+    let warning_diff = r#"diff --git a/tests/api.rs b/tests/api.rs
+--- a/tests/api.rs
++++ b/tests/api.rs
+@@ -1,2 +1,3 @@
+ #[test]
++#[ignore = "needs hardware"]
+ fn ping() {}
+"#;
+    let error_diff = warning_diff.replace(r#"#[ignore = "needs hardware"]"#, "#[ignore]");
+
+    assert!(run("", 0).findings.is_empty());
+
+    let warning = run(warning_diff, 1);
+    assert_eq!(warning.findings.len(), 1);
+    assert_eq!(warning.findings[0].severity, Severity::Warning);
+    assert_eq!(warning.findings[0].rule_id, "rust/added-ignore-with-reason");
+
+    let error = run(&error_diff, 1);
+    assert_eq!(error.findings.len(), 1);
+    assert_eq!(error.findings[0].severity, Severity::Error);
+    assert_eq!(error.findings[0].rule_id, "rust/added-ignore");
+}
+
+#[test]
+fn cli_markdown_preserves_unicode_and_escapes_pipes_in_path_and_message() {
+    let diff = r#"diff --git a/tests/test_日本語|api.py b/tests/test_日本語|api.py
+--- a/tests/test_日本語|api.py
++++ b/tests/test_日本語|api.py
+@@ -1,2 +1,3 @@
++@pytest.mark.skip(reason="one|two")
+ def test_api():
+     pass
+"#;
+    Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--format", "markdown"])
+        .write_stdin(diff)
+        .assert()
+        .code(1)
+        .stdout(predicates::str::contains(concat!(
+            "| Level | Rule | Location | Message |\n",
+            "| --- | --- | --- | --- |\n",
+            r"| ERROR | `python/added-skip` | `tests/test_日本語\|api.py:1` | ",
+            r#"Added skip \`@pytest.mark.skip(reason="one\|two")\` |"#,
+            "\n",
+        )));
+}
+
+#[test]
 fn cli_hook_format_is_single_line_and_matches_exit_decision() {
     let warn_only_diff = r#"diff --git a/tests/warn_test.rs b/tests/warn_test.rs
 index 1111111..2222222 100644
