@@ -120,6 +120,9 @@ pub fn run_verify(
     if runner.trim().is_empty() {
         bail!("--verify requires a non-empty --runner <CMD>");
     }
+    if base_ref.starts_with('-') || head_ref.starts_with('-') {
+        bail!("--verify git revisions must not start with `-`");
+    }
 
     let root_out = Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
@@ -138,6 +141,7 @@ pub fn run_verify(
             "--no-color",
             base_ref,
             head_ref,
+            "--",
         ])
         .current_dir(&repo_root)
         .output()

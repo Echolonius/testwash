@@ -404,6 +404,9 @@ fn read_diff_input(cli: &Cli) -> Result<String> {
         if head.starts_with('-') {
             bail!("invalid --head revision `{head}`: revisions cannot start with '-'");
         }
+        if base.starts_with('-') || head.starts_with('-') {
+            bail!("git revision must not start with `-`");
+        }
         let range = format!("{base}...{head}");
         return run_git_diff(
             &[
@@ -413,6 +416,7 @@ fn read_diff_input(cli: &Cli) -> Result<String> {
                 "--no-textconv",
                 "--no-color",
                 &range,
+                "--",
             ],
             &format!("git diff {range}"),
         );
