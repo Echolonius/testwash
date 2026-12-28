@@ -121,6 +121,39 @@ def main() -> int:
         if marker not in read_text(rel):
             errors.append(f"{rel} missing canonical i18n marker")
 
+    # 6. Lossless TRANSPARENCY.md self-verification (rule count, source map, zero network deps)
+    rules_rs = read_text("src/rules.rs")
+    rule_count = len(re.findall(r"\bRuleMeta\s*\{", rules_rs)) - 1  # exclude struct definition
+    transparency = read_text("TRANSPARENCY.md")
+    tp_marker = "testwash:transparency-policy mode=self-verified source=Cargo.toml,src/rules.rs,src/"
+    for rel in ("TRANSPARENCY.md", "AGENTS.md"):
+        if tp_marker not in read_text(rel):
+            errors.append(f"{rel} missing transparency policy marker")
+    if f"({rule_count} rules " not in transparency:
+        errors.append(f"TRANSPARENCY.md rule count out of sync (expected {rule_count} rules)")
+    if f"**{rule_count} toggleable**" not in readme:
+        errors.append(f"README.md rule count out of sync (expected {rule_count} toggleable)")
+    if f"**{rule_count} toggleable rules**" not in roadmap:
+        errors.append(f"ROADMAP.md rule count out of sync (expected {rule_count} toggleable rules)")
+    if f"{rule_count} toggleable rules" not in status:
+        errors.append(f"docs/STATUS.md rule count out of sync (expected {rule_count} toggleable rules)")
+    if f"<strong>{rule_count} rules</strong>" not in index_html:
+        errors.append(f"docs/index.html rule count out of sync (expected {rule_count} rules)")
+
+    for rs_file in sorted((REPO_ROOT / "src").rglob("*.rs")):
+        if rs_file.name not in transparency:
+            rel_rs = rs_file.relative_to(REPO_ROOT).as_posix()
+            errors.append(f"TRANSPARENCY.md missing source file reference for {rel_rs}")
+
+    cargo_toml = read_text("Cargo.toml")
+    deps_match = re.search(r"\[dependencies\]\s*(.*?)(?:\n\[|\Z)", cargo_toml, re.DOTALL)
+    if deps_match:
+        deps_section = deps_match.group(1)
+        forbidden_net = ("reqwest", "hyper", "ureq", "curl", "attohttpc", "surf", "isahc", "tokio", "socket2")
+        for crate in forbidden_net:
+            if re.search(rf"^\s*{crate}\s*=", deps_section, re.MULTILINE):
+                errors.append(f"Cargo.toml [dependencies] includes unexpected network/async crate `{crate}`")
+
     if errors:
         print("Sync check failed:", file=sys.stderr)
         for err in errors:

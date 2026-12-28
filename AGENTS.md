@@ -37,3 +37,9 @@ On Windows with the GNU toolchain, prefix Cargo commands with `+stable-x86_64-pc
 - Canonical repo language is English (`en`); secondary priority is Japanese (`ja`). See [`docs/I18N.md`](docs/I18N.md).
 - Do not duplicate docs into 20 manual translations—translate prose at read/output time while preserving exact identifiers (`rule_id`, CLI flags, paths, code, SHAs) verbatim (`translate="no"`).
 - `scripts/check_sync.py` enforces this marker and keeps `docs/index.html` synced with `Cargo.toml` and `benchmarks/manifest.json`.
+
+## Transparency Contract
+
+<!-- testwash:transparency-policy mode=self-verified source=Cargo.toml,src/rules.rs,src/ -->
+
+- Never rely on agent memory to keep `TRANSPARENCY.md` accurate: `scripts/check_sync.py` automatically verifies every `.rs` file under `src/` is mapped, the rule count matches `src/rules.rs`, and no unexpected HTTP/network crates enter `[dependencies]` in `Cargo.toml`.

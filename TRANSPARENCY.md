@@ -1,8 +1,10 @@
 # Transparency & Self-Verification Guide
 
+<!-- testwash:transparency-policy mode=self-verified source=Cargo.toml,src/rules.rs,src/ -->
+
 `testwash` is built to be **small, predictable, and easy to verify before you install it** — whether you are a human maintainer or an AI coding agent auditing a dependency.
 
-This document evolves alongside the codebase and maps every promise directly to the exact file that enforces it.
+This document is **self-verified automatically by `scripts/check_sync.py`** on every push and PR: rule counts, dependency boundaries, and source-file coverage cannot silently drift across agent sessions.
 
 ---
 
@@ -12,7 +14,7 @@ This document evolves alongside the codebase and maps every promise directly to 
 | --- | --- | --- |
 | **No network access or telemetry** | Zero HTTP/socket crates in dependencies | [`Cargo.toml`](Cargo.toml) |
 | **No LLM / AI API calls** | Pure local AST parsing via `tree-sitter` | [`src/analyzer/`](src/analyzer/) |
-| **Never executes your repo's code** | Parses unified diff text only | [`src/diff.rs`](src/diff.rs), [`src/analyzer/`](src/analyzer/) |
+| **Never executes your repo's code by default** | Parses unified diff text only; opt-in `--verify` refuses to run unless `--allow-exec` is explicitly passed | [`src/diff.rs`](src/diff.rs), [`src/analyzer/`](src/analyzer/), [`src/verify.rs`](src/verify.rs) |
 | **Never modifies repo files by default** | Prints to stdout; only writes if you pass `--output <path>` | [`src/main.rs`](src/main.rs) (`write_atomic`) |
 | **Zero background services / lock-in** | Delete one binary (and optional `testwash.toml`) to uninstall | [`README.md`](README.md#uninstall-cleanly) |
 | **Safe HTML reports** | Zero JS, zero external resources, full HTML escaping, strict CSP `default-src 'none'` | [`src/output.rs`](src/output.rs) (`render_html`, `escape_html`) |
@@ -57,23 +59,27 @@ cargo run -- --print-default-config
 ### 4. Inspect the exact source behind every behavior
 - **CLI, stdin/file reading, atomic output, exit codes (`0`/`1`/`2`):** [`src/main.rs`](src/main.rs)
 - **Public library entry point & deterministic sorting:** [`src/lib.rs`](src/lib.rs)
+- **Core data models & findings:** [`src/model.rs`](src/model.rs)
 - **Unified diff parser (spaces in paths, generated/lockfile skips):** [`src/diff.rs`](src/diff.rs)
 - **Config, wildcards, globs, thresholds:** [`src/config.rs`](src/config.rs)
 - **Baseline / ratchet matching (deterministic, line-number independent):** [`src/baseline.rs`](src/baseline.rs)
-- **Rule catalog (41 rules across 8 languages + CI YAML + runner configs + deep + diff hygiene):** [`src/rules.rs`](src/rules.rs)
-- **Language analyzers:** [`rust.rs`](src/analyzer/rust.rs), [`python.rs`](src/analyzer/python.rs), [`js.rs`](src/analyzer/js.rs), [`go.rs`](src/analyzer/go.rs), [`java.rs`](src/analyzer/java.rs), [`csharp.rs`](src/analyzer/csharp.rs), [`ruby.rs`](src/analyzer/ruby.rs), [`php.rs`](src/analyzer/php.rs), [`ci.rs`](src/analyzer/ci.rs)
+- **Rule catalog (52 rules across 8 languages + CI YAML + runner configs + deep + agent + diff hygiene):** [`src/rules.rs`](src/rules.rs)
+- **Analyzer orchestration & cross-file move cancellation:** [`src/analyzer/mod.rs`](src/analyzer/mod.rs)
+- **Language & domain analyzers:** [`rust.rs`](src/analyzer/rust.rs), [`python.rs`](src/analyzer/python.rs), [`js.rs`](src/analyzer/js.rs), [`go.rs`](src/analyzer/go.rs), [`java.rs`](src/analyzer/java.rs), [`csharp.rs`](src/analyzer/csharp.rs), [`ruby.rs`](src/analyzer/ruby.rs), [`php.rs`](src/analyzer/php.rs), [`ci.rs`](src/analyzer/ci.rs), [`deep.rs`](src/analyzer/deep.rs), [`aliases.rs`](src/analyzer/aliases.rs), [`agent_config.rs`](src/analyzer/agent_config.rs)
 - **Semantic policy diff & deterministic receipt:** [`src/policy_diff.rs`](src/policy_diff.rs), [`src/receipt.rs`](src/receipt.rs), [`schemas/receipt.schema.json`](schemas/receipt.schema.json), [`schemas/report.schema.json`](schemas/report.schema.json)
 - **Output renderers (`text`, `json`, `sarif`, `html`, `markdown`, `hook` + `--hook-target`):** [`src/output.rs`](src/output.rs)
+- **Stdio MCP server (zero-dep, offline):** [`src/mcp.rs`](src/mcp.rs)
+- **Opt-in isolated worktree verifier (refuses without `--allow-exec`):** [`src/verify.rs`](src/verify.rs)
 - **CI-only workflows (never affect the offline binary):** `.github/workflows/ci.yml`, `release.yml`, `scorecard.yml`, and opt-in secret-gated `codex-review.yml`
 - **Built-in offline demo diff:** [`src/demo.rs`](src/demo.rs)
 
 ---
 
-## Only External Process Call
+## External Process Calls
 
-The **only** external command `testwash` ever invokes is `git` (`git rev-parse --show-toplevel` and `git diff`) — and only when you explicitly pass `--base` (or `--head`) or `--staged`. It passes `--no-ext-diff --no-textconv --no-color` so repository git config cannot hijack it to run arbitrary external commands.
-
-When reading from stdin, a patch file, or `--demo`, `testwash` invokes **zero** external commands.
+1. **Default static scan (`--base`, `--head`, `--staged`):** invokes only `git` (`git rev-parse --show-toplevel` and `git diff` with `--no-ext-diff --no-textconv --no-color` so repo git config cannot hijack it to run arbitrary external commands).
+2. **Stdin, patch file, `--demo`, and `--mcp`:** invoke **zero** external commands.
+3. **Opt-in `--verify` ([`src/verify.rs`](src/verify.rs)):** creates temporary `git worktree` checkouts and runs the user-supplied test runner command — strictly **refused unless `--allow-exec` is explicitly passed**.
 
 ---
 
@@ -86,8 +92,10 @@ When reading from stdin, a patch file, or `--demo`, `testwash` invokes **zero** 
 
 ---
 
-## Updating This Guide
+## Automated Drift Enforcement
 
-Whenever a new dependency, language, output format, CLI flag, or external process call is added to `testwash`:
-1. Update the guarantees table and source map above in the **same pull request**.
-2. Add or update an automated test proving the behavior (especially for safety boundaries).
+`scripts/check_sync.py` runs in CI on every push and pull request without relying on agent memory. It fails immediately if:
+- The rule count in `src/rules.rs` drifts from `TRANSPARENCY.md`, `README.md`, `ROADMAP.md`, `docs/STATUS.md`, or `docs/index.html`.
+- Any `.rs` file under `src/` or `src/analyzer/` is missing from the source map above.
+- An unexpected networking/HTTP crate appears in `[dependencies]` of `Cargo.toml`.
+- The canonical marker (`testwash:transparency-policy`) is removed from `TRANSPARENCY.md` or `AGENTS.md`.
