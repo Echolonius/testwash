@@ -99,10 +99,11 @@ fn is_tautology_line(content: &str) -> bool {
     }
 }
 
-fn is_empty_test_body_line(lang: Language, line: &str, rest_added: &[&DiffLine]) -> bool {
+fn is_empty_test_body_line(lang: Language, line: &str, following_lines: &[DiffLine]) -> bool {
     let t = normalize_ws(line);
-    let next_sig = rest_added
+    let next_sig = following_lines
         .iter()
+        .take(6)
         .filter(|dl| dl.kind == LineKind::Added)
         .map(|dl| dl.content.trim())
         .find(|s| {
@@ -531,8 +532,7 @@ pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
                         evidence: trimmed.to_string(),
                     });
                 }
-                let rest_added: Vec<&DiffLine> = lines[i + 1..].iter().take(6).collect();
-                if is_empty_test_body_line(lang, trimmed, &rest_added) {
+                if is_empty_test_body_line(lang, trimmed, &lines[i + 1..]) {
                     out.push(Finding {
                         rule_id: "deep/empty-test-body".to_string(),
                         severity: Severity::Error,
