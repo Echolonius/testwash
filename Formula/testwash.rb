@@ -6,19 +6,19 @@ class Testwash < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/Echolonius/testwash/releases/download/v0.17.0/testwash-macos-arm64.tar.gz"
-      sha256 "8de9b02246596dafa45da16e35d5ec1c2ec31d1b0e7fadfc676087fb4dee4e3e"
+      url "https://github.com/Echolonius/testwash/releases/download/v0.17.1/testwash-macos-arm64.tar.gz"
+      sha256 "4a319c00bf61c392f64c0f361d25cd463f637a57f0b882708942c6311b101b54"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/Echolonius/testwash/releases/download/v0.17.0/testwash-linux-x86_64.tar.gz"
-      sha256 "c987a0d8e9bfe1cb8015d77c63d878d554acbb1fc6f3fda66c26f1c54bf67f3b"
+      url "https://github.com/Echolonius/testwash/releases/download/v0.17.1/testwash-linux-x86_64.tar.gz"
+      sha256 "95d736719275fb74ec9f4d94f6944e932eafea46ca06b13adb486ee62ee8daa2"
     end
     on_arm do
-      url "https://github.com/Echolonius/testwash/releases/download/v0.17.0/testwash-linux-aarch64.tar.gz"
-      sha256 "f086bfb0a32f61343dd0c34b68b0ff03c477e9197fc1babfa7b5d0188689d45c"
+      url "https://github.com/Echolonius/testwash/releases/download/v0.17.1/testwash-linux-aarch64.tar.gz"
+      sha256 "852aadd719db12b1791f51b89daf617fced3f87364d10583dc1b4f35e8e1f791"
     end
   end
 
