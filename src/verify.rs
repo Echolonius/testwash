@@ -190,4 +190,53 @@ mod tests {
         let not_proven = VerifyReceipt::from_exits("base", "head", "diff", "pytest", 0, 0);
         assert!(!not_proven.regression_proven);
     }
+
+    #[test]
+    fn refuses_empty_or_whitespace_runner() {
+        for runner in ["", "   \t\n"] {
+            let err = run_verify("HEAD~1", "HEAD", runner, true).unwrap_err();
+            assert!(
+                err.to_string().contains("--runner"),
+                "unexpected error for {runner:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_option_like_git_revisions() {
+        let err_base = run_verify("--exec=echo", "HEAD", "echo ok", true).unwrap_err();
+        assert!(err_base.to_string().contains("must not start with `-`"));
+
+        let err_head = run_verify("HEAD", "-n", "echo ok", true).unwrap_err();
+        assert!(err_head.to_string().contains("must not start with `-`"));
+    }
+
+    #[test]
+    fn refuses_unresolvable_revisions_without_running_command() {
+        let err = run_verify(
+            "definitely-nonexistent-ref-testwash-105",
+            "HEAD",
+            "exit 99",
+            true,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("git diff failed"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn receipt_is_not_proven_when_head_fails_and_hashes_diff() {
+        let head_failed = VerifyReceipt::from_exits("base", "head", "abc", "cargo test", 0, 1);
+        assert!(!head_failed.regression_proven);
+        let both_failed = VerifyReceipt::from_exits("base", "head", "abc", "cargo test", 1, 1);
+        assert!(!both_failed.regression_proven);
+
+        let same = VerifyReceipt::from_exits("base", "head", "abc", "cargo test", 1, 0);
+        assert_eq!(head_failed.diff_sha256, same.diff_sha256);
+        let json = same.to_json_pretty().unwrap();
+        assert!(json.ends_with('\n'));
+        assert!(json.contains("\"schema_version\": 1"));
+    }
 }
