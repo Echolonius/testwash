@@ -29,3 +29,11 @@ On Windows with the GNU toolchain, prefix Cargo commands with `+stable-x86_64-pc
 - Never weaken, skip, or delete tests to make CI pass.
 - Never silence `diff/policy-modified`, `diff/policy-weakened`, or `diff/line-truncated` with inline `testwash:allow` comments.
 - Keep `docs/STATUS.md`, `ROADMAP.md`, and `benchmarks/README.md` counts aligned with `benchmarks/manifest.json`.
+
+## Language & Translation Contract
+
+<!-- testwash:i18n primary=en secondary=ja scope=top20 policy=translate-prose-preserve-identifiers -->
+
+- Canonical repo language is English (`en`); secondary priority is Japanese (`ja`). See [`docs/I18N.md`](docs/I18N.md).
+- Do not duplicate docs into 20 manual translations—translate prose at read/output time while preserving exact identifiers (`rule_id`, CLI flags, paths, code, SHAs) verbatim (`translate="no"`).
+- `scripts/check_sync.py` enforces this marker and keeps `docs/index.html` synced with `Cargo.toml` and `benchmarks/manifest.json`.

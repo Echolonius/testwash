@@ -11,6 +11,8 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 [![GitHub Release](https://img.shields.io/github/v/release/Echolonius/testwash)](https://github.com/Echolonius/testwash/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey.svg)](LICENSE)
 
+<sub>**Language / 言語:** English (primary) · 日本語 (secondary) · Auto-translate friendly for top 20 languages — see [`docs/I18N.md`](docs/I18N.md)</sub>
+
 </div>
 
 `testwash` scans a `git diff` (file, stdin, `--staged`, or `--base`/`--head`) and catches deleted tests, newly skipped tests, lint/type suppressions, swallowed errors, loosened tolerances, weakened assertions, weakened runner configs, and policy self-tampering — using real AST parsing so string literals, docstrings, comments, and moved/reformatted tests don't trigger false positives.

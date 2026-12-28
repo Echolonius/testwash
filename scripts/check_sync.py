@@ -109,6 +109,18 @@ def main() -> int:
     if f"{total}-patch manifest" not in roadmap or f"{adv} checked-in adversarial patches" not in roadmap:
         errors.append(f"ROADMAP.md benchmark counts out of sync (expected {total}-patch and {adv} adversarial)")
 
+    # 5. Landing page & i18n canonical contract
+    index_html = read_text("docs/index.html")
+    if f'"softwareVersion": "{version}"' not in index_html or f"v{version} &middot;" not in index_html:
+        errors.append(f"docs/index.html version out of sync (expected {version})")
+    if f"{adv} / {adv} caught" not in index_html or f"{total} SHA-256-pinned patches" not in index_html:
+        errors.append(f"docs/index.html benchmark counts out of sync (expected {adv}/{adv} and {total} total)")
+
+    marker = "testwash:i18n primary=en secondary=ja scope=top20 policy=translate-prose-preserve-identifiers"
+    for rel in ("docs/I18N.md", "AGENTS.md"):
+        if marker not in read_text(rel):
+            errors.append(f"{rel} missing canonical i18n marker")
+
     if errors:
         print("Sync check failed:", file=sys.stderr)
         for err in errors:

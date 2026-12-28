@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline';" />
+  <meta name="testwash-i18n" content="primary=en; secondary=ja; scope=top20; policy=translate-prose-preserve-identifiers" />
   <title>testwash — Zero-LLM Test-Integrity Gate for AI Coding Agents</title>
   <meta name="description" content="Blocks AI coding agents from weakening, skipping, or deleting tests before merge. Zero-LLM, offline Rust + tree-sitter CI gate and native Claude Code, Codex, Cursor, Copilot, and Aider hooks." />
   <link rel="canonical" href="https://echolonius.github.io/testwash/" />
@@ -14,7 +15,7 @@
   <meta property="og:image" content="https://echolonius.github.io/testwash/report-preview.svg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="testwash — Zero-LLM Test-Integrity Gate for AI Coding Agents" />
-  <meta name="twitter:description" content="Catches skipped/deleted tests, weakened assertions, tautologies, early-exit bypasses, and harness/CI/policy tampering — zero LLM, ~4.4 ms, offline." />
+  <meta name="twitter:description" content="Catches skipped/deleted tests, weakened assertions, dead guards, swallowed errors, and harness/CI/policy tampering — zero LLM, ~4.4 ms, offline." />
   <meta name="twitter:image" content="https://echolonius.github.io/testwash/report-preview.svg" />
   <script type="application/ld+json">
   {
@@ -26,58 +27,271 @@
     "license": "https://opensource.org/licenses/MIT",
     "url": "https://echolonius.github.io/testwash/",
     "codeRepository": "https://github.com/Echolonius/testwash",
-    "softwareVersion": "0.17.0",
+    "softwareVersion": "0.18.0",
     "description": "Fast, zero-LLM, offline Rust + tree-sitter CI gate that blocks AI coding agents from weakening, skipping, or deleting tests before merge.",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
   }
   </script>
   <style>
-    :root { --bg:#0d1117; --bg2:#0b0f14; --card:#161b22; --card2:#1c222b; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#f78166; --ok:#3fb950; --link:#58a6ff; }
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #4f46e5;
+      --accent-soft: #eef2ff;
+      --ok: #047857;
+      --ok-soft: #ecfdf5;
+      --ok-border: #a7f3d0;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
     * { box-sizing: border-box; }
-    body { margin:0; font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:radial-gradient(circle at top,#161f2d 0%,var(--bg) 52%,var(--bg2) 100%); color:var(--fg); }
-    main { max-width:960px; margin:0 auto; padding:28px 20px 64px; }
-    nav { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; padding-bottom:24px; border-bottom:1px solid var(--border); margin-bottom:44px; font-size:0.92rem; }
-    nav .brand { font-weight:700; color:var(--fg); text-decoration:none; letter-spacing:-0.01em; }
-    nav .links { display:flex; gap:18px; flex-wrap:wrap; }
-    nav .links a { color:var(--muted); text-decoration:none; }
-    nav .links a:hover { color:var(--fg); }
-    header { text-align:center; margin-bottom:40px; }
-    .pill { display:inline-block; padding:4px 12px; border-radius:999px; font-size:0.82rem; font-weight:600; color:var(--accent); border:1px solid rgba(247,129,102,0.4); background:rgba(247,129,102,0.08); margin-bottom:14px; }
-    h1 { font-size:2.75rem; margin:0 0 14px; letter-spacing:-0.03em; line-height:1.1; }
-    .tag { font-size:1.12rem; color:var(--muted); max-width:680px; margin:0 auto 26px; }
-    .cta { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
-    .btn { display:inline-block; padding:10px 18px; border-radius:8px; text-decoration:none; font-weight:600; border:1px solid var(--border); color:var(--fg); background:var(--card); }
-    .btn:hover { background:var(--card2); }
-    .btn.primary { background:var(--accent); color:#0d1117; border-color:var(--accent); }
-    .btn.primary:hover { filter:brightness(1.06); }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin:28px 0; }
-    .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; text-align:center; }
-    .stat strong { display:block; font-size:1.35rem; color:var(--fg); }
-    .stat span { color:var(--muted); font-size:0.88rem; }
-    .layers { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin-top:12px; }
-    .layer { background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:16px; }
-    .layer .num { font-size:0.78rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--accent); }
-    .layer h3 { margin:4px 0 6px; font-size:1rem; }
-    .layer p { margin:0; font-size:0.9rem; color:var(--muted); }
-    section { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:24px 26px; margin:20px 0; }
-    h2 { margin:0 0 12px; font-size:1.25rem; letter-spacing:-0.01em; }
-    p { margin:0 0 10px; }
-    ul { margin:8px 0 0; padding-left:20px; }
-    li { margin:4px 0; }
-    pre { margin:10px 0 0; padding:14px; border-radius:8px; background:#010409; border:1px solid var(--border); overflow-x:auto; font-size:0.88rem; line-height:1.5; }
-    code { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
-    table { width:100%; border-collapse:collapse; font-size:0.92rem; }
-    th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--border); }
-    th { color:var(--muted); font-weight:600; }
-    a { color:var(--link); }
-    .ok { color:var(--ok); font-weight:600; }
-    .presets { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin-top:12px; }
-    .preset { display:block; padding:12px 14px; border-radius:8px; background:var(--bg2); border:1px solid var(--border); text-decoration:none; color:var(--fg); }
-    .preset:hover { border-color:var(--accent); }
-    .preset strong { display:block; font-size:0.94rem; }
-    .preset span { display:block; font-size:0.82rem; color:var(--muted); margin-top:2px; }
-    img { max-width:100%; border-radius:8px; border:1px solid var(--border); margin-top:14px; }
-    footer { text-align:center; color:var(--muted); font-size:0.9rem; margin-top:44px; padding-top:20px; border-top:1px solid var(--border); }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15.5px;
+      line-height: 1.65;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 24px 72px;
+    }
+    nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 52px;
+      font-size: 14px;
+    }
+    nav .brand {
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: -0.02em;
+    }
+    nav .links { display: flex; gap: 22px; flex-wrap: wrap; }
+    nav .links a { color: var(--text-muted); text-decoration: none; font-weight: 500; }
+    nav .links a:hover { color: var(--accent); }
+    header { text-align: center; margin-bottom: 44px; }
+    .pill {
+      display: inline-block;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid #c7d2fe;
+      margin-bottom: 18px;
+    }
+    h1 {
+      font-size: clamp(2.2rem, 5vw, 3.1rem);
+      margin: 0 0 16px;
+      letter-spacing: -0.035em;
+      line-height: 1.1;
+      color: var(--text);
+    }
+    .tag {
+      font-size: 1.12rem;
+      color: var(--text-secondary);
+      max-width: 640px;
+      margin: 0 auto 28px;
+      line-height: 1.6;
+    }
+    .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 11px 20px;
+      border-radius: 10px;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .btn:hover { background: var(--surface-subtle); }
+    .btn.primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    .btn.primary:hover { filter: brightness(1.06); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 16px;
+      margin: 36px 0;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow);
+      text-align: center;
+    }
+    .stat strong {
+      display: block;
+      font-size: 1.5rem;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .stat span {
+      display: block;
+      margin-top: 4px;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 32px;
+      margin: 22px 0;
+      box-shadow: var(--shadow);
+    }
+    h2 {
+      margin: 0 0 8px;
+      font-size: 1.25rem;
+      letter-spacing: -0.015em;
+      color: var(--text);
+    }
+    .lead {
+      margin: 0 0 18px;
+      color: var(--text-secondary);
+      font-size: 14.5px;
+    }
+    .layers {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .layer {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .layer .num {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+    }
+    .layer h3 { margin: 6px 0 6px; font-size: 15.5px; color: var(--text); }
+    .layer p { margin: 0; font-size: 13.5px; color: var(--text-secondary); line-height: 1.55; }
+    pre {
+      margin: 14px 0 0;
+      padding: 16px 18px;
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--text);
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, Menlo, monospace;
+      font-size: 0.92em;
+    }
+    p code, li code, td code {
+      background: var(--surface-subtle);
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+    th {
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    tr:last-child td { border-bottom: none; }
+    a { color: var(--accent); }
+    .ok {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ok);
+      background: var(--ok-soft);
+      border: 1px solid var(--ok-border);
+    }
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .preset {
+      display: block;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      text-decoration: none;
+      color: var(--text);
+    }
+    .preset:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .preset strong { display: block; font-size: 13.5px; }
+    .preset span { display: block; font-size: 12.5px; color: var(--text-muted); margin-top: 3px; }
+    details {
+      margin-top: 16px;
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--accent);
+      list-style: none;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::before { content: "▸ "; }
+    details[open] summary::before { content: "▾ "; }
+    ul { margin: 12px 0 0; padding-left: 20px; color: var(--text-secondary); }
+    li { margin: 6px 0; font-size: 14px; }
+    img {
+      max-width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-top: 20px;
+      display: block;
+    }
+    footer {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+      margin-top: 52px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+    }
+    footer a { color: var(--text-secondary); text-decoration: none; font-weight: 500; }
+    footer a:hover { color: var(--accent); }
   </style>
 </head>
 <body>
@@ -94,9 +308,10 @@
     </nav>
 
     <header>
-      <div class="pill">v0.17.0 &middot; MIT &middot; Zero LLM &middot; Offline</div>
-      <h1>testwash</h1>
-      <p class="tag">Blocks AI coding agents from weakening, skipping, or deleting your tests before merge — fast, deterministic, and impossible to sweet-talk.</p>
+      <div class="pill">v0.18.0 &middot; MIT &middot; Zero LLM &middot; Offline</div>
+      <h1>Keep your tests honest.</h1>
+      <p class="tag">A fast, offline CI gate that stops AI coding agents from weakening, skipping, or deleting tests before merge — with zero API keys or runtime dependencies.</p>
+      <p style="font-size:13px; color:var(--text-muted); margin:-14px auto 24px;">English (primary) &middot; 日本語 (secondary) &middot; Use your browser translator for 20+ languages (<a href="https://github.com/Echolonius/testwash/blob/main/docs/I18N.md">i18n policy</a>)</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/Echolonius/testwash">View on GitHub</a>
         <a class="btn" href="https://github.com/marketplace/actions/testwash">GitHub Action</a>
@@ -106,35 +321,15 @@
 
     <div class="grid">
       <div class="stat"><strong>8 + CI</strong><span>Languages, harnesses &amp; configs</span></div>
-      <div class="stat"><strong>51 rules</strong><span>Toggleable AST &amp; opt-in checks</span></div>
+      <div class="stat"><strong>52 rules</strong><span>Toggleable AST &amp; opt-in checks</span></div>
       <div class="stat"><strong>~4.4 ms</strong><span>Median PR diff latency</span></div>
       <div class="stat"><strong>0 deps</strong><span>No LLM, no API key, no network</span></div>
     </div>
 
     <section>
-      <h2>Three-layer defense model</h2>
-      <div class="layers">
-        <div class="layer">
-          <div class="num">Layer 1 &middot; Default</div>
-          <h3>Static Diff Gate</h3>
-          <p>AST checks catch deleted tests, skips, weakened assertions, harness edits (<code>conftest.py</code>, <code>vitest.setup.*</code>), and policy tampering in milliseconds.</p>
-        </div>
-        <div class="layer">
-          <div class="num">Layer 2 &middot; Opt-in</div>
-          <h3>Isolated <code>--verify</code></h3>
-          <p>Runs tests in clean <code>base</code> vs <code>head</code> worktrees and emits a deterministic SHA-256 verification receipt.</p>
-        </div>
-        <div class="layer">
-          <div class="num">Layer 3 &middot; Host</div>
-          <h3>CI &amp; Branch Protection</h3>
-          <p>Pair with <code>CODEOWNERS</code> on policy files and cumulative <code>base..head</code> checks so cheats cannot be split across commits.</p>
-        </div>
-      </div>
-    </section>
-
-    <section>
-      <h2>Install in seconds</h2>
-      <pre><code># Homebrew (macOS / Linux)
+      <h2>Try it in 30 seconds</h2>
+      <p class="lead">Install once and run the built-in offline demo—no repository setup required.</p>
+      <pre translate="no"><code># Homebrew (macOS / Linux)
 brew install Echolonius/tap/testwash
 
 # Cargo / prebuilt binary
@@ -149,7 +344,40 @@ testwash --demo</code></pre>
     </section>
 
     <section>
+      <h2>How it protects your repo</h2>
+      <p class="lead">Start simple with the default static gate, and turn on deeper checks as your team needs them.</p>
+      <div class="layers">
+        <div class="layer">
+          <div class="num">Layer 1 &middot; Default</div>
+          <h3>Static Diff Gate</h3>
+          <p>AST checks catch deleted tests, skips, weakened assertions, harness edits (<code>conftest.py</code>, <code>vitest.setup.*</code>), and policy tampering in milliseconds.</p>
+        </div>
+        <div class="layer">
+          <div class="num">Layer 2 &middot; Strict / Opt-in</div>
+          <h3>Control-Flow &amp; <code>--verify</code></h3>
+          <p>Catches dead guards (<code>if False</code>), early <code>return</code>, empty <code>catch {}</code>, <code>contextlib.suppress</code>, and optionally proves regressions in clean worktrees.</p>
+        </div>
+        <div class="layer">
+          <div class="num">Layer 3 &middot; Host</div>
+          <h3>CI &amp; Branch Protection</h3>
+          <p>Pair with <code>CODEOWNERS</code> on policy files and cumulative <code>base..head</code> checks so bypasses cannot be split across commits.</p>
+        </div>
+      </div>
+
+      <details>
+        <summary>View native AI coding agent hooks &amp; MCP usage</summary>
+        <pre translate="no"><code>testwash --staged --format hook --hook-target claude-code   # exit 2 blocks Claude Code
+testwash --staged --format hook --hook-target codex         # exit 2 blocks Codex CLI
+testwash --staged --format hook --hook-target cursor        # .cursor/hooks.json
+testwash --staged --format hook --hook-target copilot       # .github/hooks/testwash.json
+testwash --staged --format hook --hook-target aider         # .aider.conf.yml lint-cmd
+testwash --mcp                                              # zero-dep stdio MCP server</code></pre>
+      </details>
+    </section>
+
+    <section>
       <h2>Ready-to-drop starter presets</h2>
+      <p class="lead">Copy a validated <code>testwash.toml</code> matching your project type to get started with sensible defaults.</p>
       <div class="presets">
         <a class="preset" href="https://github.com/Echolonius/testwash/blob/main/examples/configs/library.toml"><strong>library.toml</strong><span>OSS libraries &amp; CLIs</span></a>
         <a class="preset" href="https://github.com/Echolonius/testwash/blob/main/examples/configs/sdk-codegen.toml"><strong>sdk-codegen.toml</strong><span>Generated API SDKs</span></a>
@@ -160,41 +388,35 @@ testwash --demo</code></pre>
     </section>
 
     <section>
-      <h2>Native AI coding agent hooks</h2>
-      <pre><code>testwash --staged --format hook --hook-target claude-code   # exit 2 blocks Claude Code
-testwash --staged --format hook --hook-target codex         # exit 2 blocks Codex CLI
-testwash --staged --format hook --hook-target cursor        # .cursor/hooks.json
-testwash --staged --format hook --hook-target copilot       # .github/hooks/testwash.json
-testwash --staged --format hook --hook-target aider         # .aider.conf.yml lint-cmd
-testwash --mcp                                              # zero-dep stdio MCP server</code></pre>
-    </section>
-
-    <section>
-      <h2>Verified &amp; reproducible</h2>
+      <h2>Report preview &amp; verification</h2>
+      <p class="lead">Generate a standalone, offline HTML report with zero JavaScript and a strict CSP header.</p>
       <table>
         <thead><tr><th>Check</th><th>Status</th></tr></thead>
         <tbody>
-          <tr><td>Adversarial AI-agent patch suite</td><td class="ok">26 / 26 caught (0% FP)</td></tr>
-          <tr><td>Automated tests</td><td class="ok">119 / 119 passing</td></tr>
-          <tr><td>Supply chain</td><td>SHA-256 checksums + Sigstore build provenance + OpenSSF Scorecard</td></tr>
-          <tr><td>Manifest</td><td>92 SHA-256-pinned patches (<code>benchmarks/manifest.json</code>)</td></tr>
+          <tr><td>Adversarial AI-agent patch suite</td><td><span class="ok">39 / 39 caught (0% FP)</span></td></tr>
+          <tr><td>Automated test suite</td><td><span class="ok">125 / 125 passing</span></td></tr>
+          <tr><td>Supply chain</td><td>SHA-256 checksums &middot; Sigstore provenance &middot; OpenSSF Scorecard</td></tr>
+          <tr><td>Pinned benchmark manifest</td><td>105 SHA-256-pinned patches (<code>benchmarks/manifest.json</code>)</td></tr>
         </tbody>
       </table>
-      <img src="report-preview.svg" alt="testwash offline HTML report preview" />
-    </section>
+      <img src="report-preview.svg" alt="testwash v0.18.0 light offline HTML report preview" />
 
-    <section>
-      <h2>Grounded in recent coding-agent research</h2>
-      <ul>
-        <li><strong><a href="https://arxiv.org/abs/2510.20270">ImpossibleBench</a> (2025)</strong> — documents LLMs deleting, rewriting, or exploiting tests when specs conflict.</li>
-        <li><strong><a href="https://arxiv.org/abs/2511.21654">EvilGenie</a> (2025)</strong> — shows coding agents hardcoding expectations and editing test harnesses.</li>
-        <li><strong>AdhereBench (Dec 2026)</strong> — top models followed explicit process rules only ~38–52% of the time.</li>
-        <li><strong>CATCH (Oct 2026)</strong> — studies reward hacking on editable test files and evaluators in coding RL loops.</li>
-      </ul>
+      <details>
+        <summary>View research context behind the rules</summary>
+        <ul>
+          <li><strong><a href="https://arxiv.org/abs/2510.20270">ImpossibleBench</a> (2025)</strong> — documents LLMs deleting, rewriting, or exploiting tests when specs conflict.</li>
+          <li><strong><a href="https://arxiv.org/abs/2511.21654">EvilGenie</a> (2025)</strong> — shows coding agents hardcoding expectations and editing test harnesses.</li>
+          <li><strong>AdhereBench (Dec 2026)</strong> — top models followed explicit process rules only ~38–52% of the time.</li>
+          <li><strong>CATCH (Oct 2026)</strong> — studies reward hacking on editable test files and evaluators in coding RL loops.</li>
+        </ul>
+      </details>
     </section>
 
     <footer>
-      MIT Licensed &middot; <a href="https://github.com/Echolonius/testwash/blob/main/SECURITY.md">Security</a> &middot; <a href="https://github.com/Echolonius/testwash/blob/main/TRANSPARENCY.md">Transparency</a> &middot; <a href="https://github.com/Echolonius/testwash/blob/main/CONTRIBUTING.md">Contributing</a>
+      MIT Licensed &middot;
+      <a href="https://github.com/Echolonius/testwash/blob/main/SECURITY.md">Security</a> &middot;
+      <a href="https://github.com/Echolonius/testwash/blob/main/TRANSPARENCY.md">Transparency</a> &middot;
+      <a href="https://github.com/Echolonius/testwash/blob/main/ROADMAP.md">Roadmap</a>
     </footer>
   </main>
 </body>
