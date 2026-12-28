@@ -1,0 +1,14 @@
+# Copy to testwash.toml at the workspace root.
+profile = "standard"
+# For deeper checks, replace the profile above with profile = "strict".
+fail_on = "error"
+
+# Cargo shares this build directory across workspace members.
+ignore = ["target/**"]
+
+[rules]
+# Block CI changes that skip individual tests (--skip) or omit crates (--exclude).
+"ci/workflow-weakened" = "error"
+
+# Flag new #[allow(...)] attributes in tests for review without blocking the build.
+"rust/added-allow" = "warn"
