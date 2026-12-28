@@ -138,8 +138,12 @@ fn handle_tool_call(params: &Value) -> std::result::Result<Value, (i32, String)>
 pub fn run_stdio() -> Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
-    let mut out = io::BufWriter::new(stdout.lock());
-    for line in stdin.lock().lines() {
+    run_stdio_io(stdin.lock(), stdout.lock())
+}
+
+fn run_stdio_io<R: BufRead, W: Write>(reader: R, writer: W) -> Result<()> {
+    let mut out = io::BufWriter::new(writer);
+    for line in reader.lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
@@ -190,5 +194,108 @@ mod tests {
         let resp = handle_mcp_request(&req.to_string()).unwrap();
         let text = resp["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("rust/added-ignore"), "got: {text}");
+    }
+
+    #[test]
+    fn mcp_tools_list_schema_and_ping() {
+        let ping = handle_mcp_request(r#"{"jsonrpc":"2.0","id":"p1","method":"ping"}"#).unwrap();
+        assert_eq!(ping["jsonrpc"], "2.0");
+        assert_eq!(ping["id"], "p1");
+        assert_eq!(ping["result"], json!({}));
+
+        let tools_resp =
+            handle_mcp_request(r#"{"jsonrpc":"2.0","id":10,"method":"tools/list"}"#).unwrap();
+        let tools = tools_resp["result"]["tools"].as_array().unwrap();
+        for tool in tools {
+            assert!(!tool["name"].as_str().unwrap().is_empty());
+            assert!(!tool["description"].as_str().unwrap().is_empty());
+            assert_eq!(tool["inputSchema"]["type"], "object");
+        }
+
+        let check_diff = tools.iter().find(|t| t["name"] == "check_diff").unwrap();
+        assert_eq!(check_diff["inputSchema"]["required"], json!(["diff"]));
+        assert_eq!(
+            check_diff["inputSchema"]["properties"]["profile"]["enum"],
+            json!(["fast", "standard", "strict"])
+        );
+
+        let rules_call = handle_mcp_request(
+            r#"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"list_rules"}}"#,
+        )
+        .unwrap();
+        assert_eq!(rules_call["result"]["isError"], false);
+        let parsed: Vec<Value> =
+            serde_json::from_str(rules_call["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(parsed.len(), RULES.len());
+    }
+
+    #[test]
+    fn mcp_malformed_and_unknown_requests_return_jsonrpc_errors() {
+        let bad_json = handle_mcp_request("{not json").unwrap();
+        assert_eq!(bad_json["jsonrpc"], "2.0");
+        assert!(bad_json["id"].is_null());
+        assert_eq!(bad_json["error"]["code"], -32700);
+        assert!(bad_json["error"]["message"].is_string());
+
+        let unknown_method =
+            handle_mcp_request(r#"{"jsonrpc":"2.0","id":4,"method":"tools/nope"}"#).unwrap();
+        assert_eq!(unknown_method["id"], 4);
+        assert_eq!(unknown_method["error"]["code"], -32601);
+
+        let missing_method = handle_mcp_request(r#"{"jsonrpc":"2.0","id":5}"#).unwrap();
+        assert_eq!(missing_method["id"], 5);
+        assert_eq!(missing_method["error"]["code"], -32601);
+
+        // Non-object JSON values have no `id` and must not panic.
+        for input in ["[]", "42", "\"hello\"", "null", "true"] {
+            assert!(handle_mcp_request(input).is_none(), "input: {input}");
+        }
+    }
+
+    #[test]
+    fn mcp_tool_call_error_paths() {
+        let cases = [
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"does_not_exist","arguments":{}}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_diff"}}),
+            json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"check_diff","arguments":{}}}),
+            json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"check_diff","arguments":{"diff":123}}}),
+            json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"check_diff","arguments":{"diff":"","profile":"ultra"}}}),
+        ];
+        for req in cases {
+            let resp = handle_mcp_request(&req.to_string()).unwrap();
+            assert_eq!(resp["jsonrpc"], "2.0");
+            assert_eq!(resp["id"], req["id"]);
+            assert_eq!(resp["error"]["code"], -32602, "req: {req}");
+            assert!(!resp["error"]["message"].as_str().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn mcp_stdio_handles_eof_and_skips_blank_lines_and_notifications() {
+        let mut empty_out = Vec::new();
+        run_stdio_io(io::Cursor::new(b""), &mut empty_out).unwrap();
+        assert!(empty_out.is_empty());
+
+        let input = concat!(
+            "\n",
+            "   \n",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n",
+            "{bad\n",
+        );
+        let mut out = Vec::new();
+        run_stdio_io(io::Cursor::new(input.as_bytes()), &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<Value> = text
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["id"], 7);
+        assert_eq!(lines[0]["result"], json!({}));
+        assert_eq!(lines[1]["error"]["code"], -32700);
+        assert!(lines[1]["id"].is_null());
     }
 }
