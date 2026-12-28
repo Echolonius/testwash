@@ -540,6 +540,89 @@ mod tests {
     }
 
     #[test]
+    fn invalid_config_values_report_the_offending_key_or_value() {
+        let cases = [
+            ("bogus_key = true", "unknown field `bogus_key`"),
+            ("[languages]\nrstu = true", "unknown field `rstu`"),
+            ("profile = \"turbo\"", "unknown variant `turbo`"),
+            ("fail_on = \"fatal\"", "unknown variant `fatal`"),
+            (
+                "[rules]\n\"rust/added-ignore\" = \"fatal\"",
+                "unknown variant `fatal`",
+            ),
+            (
+                "[rules]\n\"rust/does-not-exist\" = \"off\"",
+                "unknown rule `rust/does-not-exist`",
+            ),
+            ("include = [", "invalid array"),
+        ];
+        for (input, expected) in cases {
+            let err = Config::from_toml_str(input).unwrap_err().to_string();
+            assert!(err.contains(expected), "{input}: {err}");
+        }
+    }
+
+    #[test]
+    fn malformed_config_file_reports_its_path_and_parse_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DEFAULT_CONFIG_FILENAME);
+        fs::write(&path, "profile = \"turbo\"").unwrap();
+        let err = format!("{:#}", Config::from_file(&path).unwrap_err());
+        assert!(
+            err.contains(&format!("failed to parse config file `{}`", path.display())),
+            "{err}"
+        );
+        assert!(err.contains("unknown variant `turbo`"), "{err}");
+    }
+
+    #[test]
+    fn empty_and_minimal_config_files_preserve_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DEFAULT_CONFIG_FILENAME);
+        for (input, src_only) in [("", false), ("include = [\"src/**\"]", true)] {
+            fs::write(&path, input).unwrap();
+            let cfg = Config::from_file(&path).unwrap();
+            assert_eq!(cfg.active_profile(), Profile::Standard);
+            assert!(cfg.allows_inline_comments());
+            assert!(cfg.is_language_enabled(Language::Rust));
+            assert!(cfg.is_language_enabled(Language::Python));
+            assert!(!cfg.should_fail(0, 0));
+            assert!(cfg.should_fail(0, 1));
+            assert!(cfg.should_scan_path("src/lib.rs"));
+            assert_eq!(cfg.should_scan_path("tests/check.rs"), !src_only);
+            assert_eq!(
+                cfg.effective_rule_mode("rust/added-ignore", Severity::Error),
+                RuleMode::Error
+            );
+        }
+    }
+
+    #[test]
+    fn exact_rule_override_reenables_only_the_named_rule() {
+        let cfg = Config::from_toml_str(
+            r#"
+[rules]
+"*" = "off"
+"rust/*" = "off"
+"rust/added-ignore" = "warn"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.effective_rule_mode("rust/added-ignore", Severity::Error),
+            RuleMode::Warning
+        );
+        assert_eq!(
+            cfg.effective_rule_mode("rust/added-allow", Severity::Error),
+            RuleMode::Off
+        );
+        assert_eq!(
+            cfg.effective_rule_mode("python/added-skip", Severity::Error),
+            RuleMode::Off
+        );
+    }
+
+    #[test]
     fn ignore_takes_precedence_over_include() {
         let cfg = Config {
             include: vec!["src/**/*.rs".to_string()],
