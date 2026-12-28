@@ -201,6 +201,19 @@ See [`examples/reusable-testwash.yml`](examples/reusable-testwash.yml) for a com
 
 > **Note for Code Scanning:** When findings exist, `testwash` writes the SARIF file and exits `1`. Put `if: always()` on the `github/codeql-action/upload-sarif` step (with `permissions: security-events: write`) so alerts still upload.
 
+### GitHub Actions job summary
+
+In a `pull_request` job, check out the full history (`fetch-depth: 0`) and install `testwash` on `PATH`. This Bash step appends a Markdown table to the workflow run’s **Summary** page without extra tokens or write permissions.
+
+```yaml
+- name: Add testwash findings to the job summary
+  run: >-
+    testwash --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}"
+    --format markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
+If findings cause `testwash` to exit with status `1`, the step fails and the table still appears in the summary.
+
 <details>
 <summary><b>pre-commit hook & PR comment (Markdown)</b></summary>
 
