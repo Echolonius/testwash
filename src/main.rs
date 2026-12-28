@@ -12,7 +12,7 @@ use testwash::config::{
 };
 use testwash::demo::DEMO_DIFF;
 use testwash::output::{redact_evidence, render, render_hook_for, HookTarget, OutputFormat};
-use testwash::receipt::VerificationReceipt;
+use testwash::receipt::{sha256_hex, VerificationReceipt};
 use testwash::rules::RULES;
 
 const DEFAULT_MAX_DIFF_BYTES: usize = 64 * 1024 * 1024;
@@ -147,6 +147,14 @@ struct Cli {
     /// Write a deterministic JSON verification receipt atomically to a file
     #[arg(long, value_name = "PATH")]
     receipt: Option<PathBuf>,
+
+    /// Bind SHA-256 of the running testwash binary into --receipt (`binary_sha256`)
+    #[arg(long)]
+    receipt_bind_binary: bool,
+
+    /// Immutable base/org policy TOML file; fails (exit 2) if repo config or CLI flags weaken it
+    #[arg(long, value_name = "PATH")]
+    policy_base: Option<PathBuf>,
 
     /// Path to a testwash TOML config file (defaults to ./testwash.toml if present)
     #[arg(long, value_name = "PATH", conflicts_with = "no_config")]
@@ -571,6 +579,19 @@ fn run() -> Result<u8> {
     }
 
     let cfg = load_and_merge_config(&cli)?;
+    let policy_base_sha256 = if let Some(base_path) = cli.policy_base.as_deref() {
+        let base_bytes = fs::read(base_path)
+            .with_context(|| format!("failed to read --policy-base `{}`", base_path.display()))?;
+        let base_text = std::str::from_utf8(&base_bytes).with_context(|| {
+            format!("--policy-base `{}` is not valid UTF-8", base_path.display())
+        })?;
+        let base_cfg = Config::from_toml_str(base_text)
+            .with_context(|| format!("invalid --policy-base file `{}`", base_path.display()))?;
+        cfg.enforce_monotonic_base(&base_cfg)?;
+        Some(sha256_hex(&base_bytes))
+    } else {
+        None
+    };
 
     if cli.list_rules {
         print_rules(&cfg, cli.format.into())?;
@@ -642,7 +663,21 @@ fn run() -> Result<u8> {
     let failed = cfg.should_fail(report.summary.errors, report.summary.warnings)
         || (cli.fail_on_truncated && has_truncated);
     if let Some(receipt_path) = cli.receipt.as_deref() {
-        let receipt = VerificationReceipt::from_run(&cfg, &diff_text, &report, failed)?;
+        let mut receipt = VerificationReceipt::from_run(&cfg, &diff_text, &report, failed)?;
+        if let Some(digest) = policy_base_sha256 {
+            receipt = receipt.with_policy_base_sha256(digest);
+        }
+        if cli.receipt_bind_binary {
+            let exe = std::env::current_exe()
+                .context("failed to locate current executable for --receipt-bind-binary")?;
+            let exe_bytes = fs::read(&exe).with_context(|| {
+                format!(
+                    "failed to read executable `{}` for --receipt-bind-binary",
+                    exe.display()
+                )
+            })?;
+            receipt = receipt.with_binary_sha256(sha256_hex(&exe_bytes));
+        }
         let receipt_json = receipt.to_json_pretty()?;
         write_atomic(receipt_path, &receipt_json)?;
     }

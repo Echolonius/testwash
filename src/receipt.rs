@@ -127,6 +127,10 @@ pub struct VerificationReceipt {
     pub policy_weakened: bool,
     pub ci_weakened: bool,
     pub verdict: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub policy_base_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binary_sha256: Option<String>,
 }
 
 impl VerificationReceipt {
@@ -163,7 +167,19 @@ impl VerificationReceipt {
             policy_weakened,
             ci_weakened,
             verdict: if failed { "fail" } else { "pass" }.to_string(),
+            policy_base_sha256: None,
+            binary_sha256: None,
         })
+    }
+
+    pub fn with_policy_base_sha256(mut self, digest: String) -> Self {
+        self.policy_base_sha256 = Some(digest);
+        self
+    }
+
+    pub fn with_binary_sha256(mut self, digest: String) -> Self {
+        self.binary_sha256 = Some(digest);
+        self
     }
 
     pub fn to_json_pretty(&self) -> Result<String> {

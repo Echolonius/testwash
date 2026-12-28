@@ -749,3 +749,90 @@ index 1111111..2222222 100644\n\
         .unwrap();
     assert_eq!(clean_out.status.code(), Some(0));
 }
+
+#[test]
+fn cli_policy_base_enforces_monotonic_tightening_and_binds_receipt() {
+    let dir = tempdir().unwrap();
+    let base_path = dir.path().join("org-base.toml");
+    let weak_path = dir.path().join("repo-weak.toml");
+    let tight_path = dir.path().join("repo-tight.toml");
+    let receipt_path = dir.path().join("receipt.json");
+
+    fs::write(
+        &base_path,
+        "profile = \"standard\"\nfail_on = \"error\"\n[rules]\n\"rust/added-ignore\" = \"error\"\n",
+    )
+    .unwrap();
+    fs::write(
+        &weak_path,
+        "profile = \"fast\"\nfail_on = \"error\"\nignore = [\"tests/flaky/**\"]\n[rules]\n\"rust/added-ignore\" = \"warn\"\n",
+    )
+    .unwrap();
+    fs::write(
+        &tight_path,
+        "profile = \"strict\"\nfail_on = \"warning\"\n[rules]\n\"rust/added-ignore\" = \"error\"\n",
+    )
+    .unwrap();
+
+    // Weakening repo config fails closed with exit 2 and names every violation.
+    let weak_out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args([
+            "--policy-base",
+            base_path.to_str().unwrap(),
+            "--config",
+            weak_path.to_str().unwrap(),
+        ])
+        .write_stdin("")
+        .output()
+        .unwrap();
+    assert_eq!(weak_out.status.code(), Some(2));
+    let stderr = String::from_utf8(weak_out.stderr).unwrap();
+    assert!(stderr.contains("profile weakened"));
+    assert!(stderr.contains("ignore pattern `tests/flaky/**`"));
+    assert!(stderr.contains("rule `rust/added-ignore` weakened"));
+
+    // Weakening via CLI flag (--fail-on never) is also rejected with exit 2.
+    let cli_weak = Command::cargo_bin("testwash")
+        .unwrap()
+        .args([
+            "--policy-base",
+            base_path.to_str().unwrap(),
+            "--config",
+            tight_path.to_str().unwrap(),
+            "--fail-on",
+            "never",
+        ])
+        .write_stdin("")
+        .output()
+        .unwrap();
+    assert_eq!(cli_weak.status.code(), Some(2));
+
+    // Tightening repo config succeeds and binds policy_base_sha256 + binary_sha256 into receipt.
+    let ok_out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args([
+            "--policy-base",
+            base_path.to_str().unwrap(),
+            "--config",
+            tight_path.to_str().unwrap(),
+            "--receipt",
+            receipt_path.to_str().unwrap(),
+            "--receipt-bind-binary",
+        ])
+        .write_stdin("")
+        .output()
+        .unwrap();
+    assert_eq!(ok_out.status.code(), Some(0));
+
+    let receipt: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipt_path).unwrap()).unwrap();
+    let expected_base_sha = testwash::receipt::sha256_hex(&fs::read(&base_path).unwrap());
+    assert_eq!(
+        receipt["policy_base_sha256"].as_str(),
+        Some(expected_base_sha.as_str())
+    );
+    let bin_sha = receipt["binary_sha256"].as_str().unwrap();
+    assert_eq!(bin_sha.len(), 64);
+    assert!(bin_sha.bytes().all(|b| b.is_ascii_hexdigit()));
+}

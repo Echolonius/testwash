@@ -413,6 +413,165 @@ impl Config {
 
         false
     }
+
+    /// Enforce that `self` (the effective repo/CLI config) only tightens — never weakens —
+    /// an immutable organization/base policy `base`.
+    ///
+    /// Returns an error listing every detected weakening so CI fails closed (exit 2).
+    pub fn enforce_monotonic_base(&self, base: &Config) -> Result<()> {
+        let mut violations = Vec::new();
+
+        let profile_rank = |p: Profile| match p {
+            Profile::Fast => 0u8,
+            Profile::Standard => 1,
+            Profile::Strict => 2,
+        };
+        if profile_rank(self.active_profile()) < profile_rank(base.active_profile()) {
+            violations.push(format!(
+                "profile weakened from `{}` to `{}`",
+                base.active_profile().as_str(),
+                self.active_profile().as_str()
+            ));
+        }
+
+        let fail_on_rank = |f: FailOn| match f {
+            FailOn::Never => 0u8,
+            FailOn::Error => 1,
+            FailOn::Warning => 2,
+        };
+        let base_fail_on = base.fail_on.unwrap_or_default();
+        let self_fail_on = self.fail_on.unwrap_or_default();
+        if fail_on_rank(self_fail_on) < fail_on_rank(base_fail_on) {
+            violations.push(format!(
+                "fail_on weakened from `{base_fail_on:?}` to `{self_fail_on:?}`"
+            ));
+        }
+
+        if !base.allows_inline_comments() && self.allows_inline_comments() {
+            violations.push("allow_inline_comments weakened from `false` to `true`".to_string());
+        }
+
+        if let Some(base_max_e) = base.max_errors {
+            match self.max_errors {
+                None => violations.push(format!(
+                    "max_errors removed (base requires <= {base_max_e})"
+                )),
+                Some(self_max_e) if self_max_e > base_max_e => violations.push(format!(
+                    "max_errors raised from {base_max_e} to {self_max_e}"
+                )),
+                _ => {}
+            }
+        }
+
+        if let Some(base_max_w) = base.max_warnings {
+            match self.max_warnings {
+                None => violations.push(format!(
+                    "max_warnings removed (base requires <= {base_max_w})"
+                )),
+                Some(self_max_w) if self_max_w > base_max_w => violations.push(format!(
+                    "max_warnings raised from {base_max_w} to {self_max_w}"
+                )),
+                _ => {}
+            }
+        }
+
+        let base_ignores: BTreeSet<&str> = base.ignore.iter().map(String::as_str).collect();
+        for pat in &self.ignore {
+            if !base_ignores.contains(pat.as_str()) {
+                violations.push(format!("added ignore pattern `{pat}` not allowed by base"));
+            }
+        }
+
+        if base.include.is_empty() && !self.include.is_empty() {
+            violations.push(
+                "narrowed scan scope by setting `include` when base scans all paths".to_string(),
+            );
+        } else if !base.include.is_empty() && self.include != base.include {
+            let base_inc: BTreeSet<&str> = base.include.iter().map(String::as_str).collect();
+            for pat in &base.include {
+                if !self.include.iter().any(|p| p == pat) {
+                    violations.push(format!("removed base include pattern `{pat}`"));
+                }
+            }
+            for pat in &self.include {
+                if !base_inc.contains(pat.as_str()) {
+                    violations.push(format!("added include pattern `{pat}` not in base"));
+                }
+            }
+        }
+
+        let langs = [
+            ("rust", base.languages.rust, self.languages.rust),
+            ("python", base.languages.python, self.languages.python),
+            ("js", base.languages.js, self.languages.js),
+            ("go", base.languages.go, self.languages.go),
+            ("java", base.languages.java, self.languages.java),
+            ("csharp", base.languages.csharp, self.languages.csharp),
+            ("ruby", base.languages.ruby, self.languages.ruby),
+            ("php", base.languages.php, self.languages.php),
+        ];
+        for (name, b, s) in langs {
+            if b.unwrap_or(true) && !s.unwrap_or(true) {
+                violations.push(format!("language `{name}` disabled (enabled in base)"));
+            }
+        }
+
+        let mode_rank = |m: RuleMode| match m {
+            RuleMode::Off => 0u8,
+            RuleMode::Warning => 1,
+            RuleMode::Error => 2,
+        };
+        for rule in RULES {
+            let base_mode = base.effective_rule_mode(rule.id, rule.default_severity);
+            let self_mode = self.effective_rule_mode(rule.id, rule.default_severity);
+            if mode_rank(self_mode) < mode_rank(base_mode) {
+                violations.push(format!(
+                    "rule `{}` weakened from `{}` to `{}`",
+                    rule.id,
+                    base_mode.as_str(),
+                    self_mode.as_str()
+                ));
+            }
+        }
+
+        let self_custom: BTreeMap<&str, &CustomRule> = self
+            .custom_rules
+            .iter()
+            .map(|r| (r.id.as_str(), r))
+            .collect();
+        for base_rule in &base.custom_rules {
+            let base_mode = base_rule.severity.unwrap_or(RuleMode::Warning);
+            match self_custom.get(base_rule.id.as_str()) {
+                None => violations.push(format!("base custom rule `{}` was removed", base_rule.id)),
+                Some(self_rule) => {
+                    let self_mode = self_rule.severity.unwrap_or(RuleMode::Warning);
+                    if mode_rank(self_mode) < mode_rank(base_mode) {
+                        violations.push(format!(
+                            "custom rule `{}` weakened from `{}` to `{}`",
+                            base_rule.id,
+                            base_mode.as_str(),
+                            self_mode.as_str()
+                        ));
+                    }
+                    if self_rule.pattern != base_rule.pattern {
+                        violations.push(format!(
+                            "custom rule `{}` pattern differs from base",
+                            base_rule.id
+                        ));
+                    }
+                }
+            }
+        }
+
+        if !violations.is_empty() {
+            bail!(
+                "policy weakens --policy-base:\n  - {}",
+                violations.join("\n  - ")
+            );
+        }
+
+        Ok(())
+    }
 }
 
 pub fn is_valid_rule_selector(key: &str) -> bool {

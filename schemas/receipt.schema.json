@@ -36,6 +36,8 @@
     "policy_modified": { "type": "boolean" },
     "policy_weakened": { "type": "boolean" },
     "ci_weakened": { "type": "boolean" },
-    "verdict": { "type": "string", "enum": ["pass", "fail"] }
+    "verdict": { "type": "string", "enum": ["pass", "fail"] },
+    "policy_base_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "binary_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
   }
 }
