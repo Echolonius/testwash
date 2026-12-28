@@ -250,4 +250,100 @@ index 1111111..2222222 100644
         assert_eq!(r1.verdict, "fail");
         assert_eq!(r1.diff_sha256, sha256_hex(diff.as_bytes()));
     }
+
+    #[test]
+    fn receipt_excludes_non_deterministic_fields_and_sensitive_hashes() {
+        let cfg = Config::default();
+        let diff_a = "\
+diff --git a/testwash.toml b/testwash.toml
+index 1111111..2222222 100644
+--- a/testwash.toml
++++ b/testwash.toml
+@@ -1,2 +1,2 @@
+-profile = \"strict\"
++profile = \"fast\"
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 1111111..2222222 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,3 +1,4 @@
+ jobs:
+   test:
+     steps:
++      - run: cargo test || true
+";
+        let diff_b = "\
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 1111111..2222222 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,3 +1,4 @@
+ jobs:
+   test:
+     steps:
++      - run: cargo test || true
+diff --git a/testwash.toml b/testwash.toml
+index 1111111..2222222 100644
+--- a/testwash.toml
++++ b/testwash.toml
+@@ -1,2 +1,2 @@
+-profile = \"strict\"
++profile = \"fast\"
+";
+        let report_a = analyze_diff_with_config(diff_a, &cfg).unwrap();
+        let report_b = analyze_diff_with_config(diff_b, &cfg).unwrap();
+        let ra = VerificationReceipt::from_run(&cfg, diff_a, &report_a, true).unwrap();
+        let rb = VerificationReceipt::from_run(&cfg, diff_b, &report_b, true).unwrap();
+
+        let json = ra.to_json_pretty().unwrap();
+        assert!(json.ends_with('\n'));
+        let obj: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&json).unwrap();
+        let mut keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            vec![
+                "baselined",
+                "ci_weakened",
+                "diff_sha256",
+                "errors",
+                "files_scanned",
+                "policy_modified",
+                "policy_sha256",
+                "policy_weakened",
+                "profile",
+                "schema_version",
+                "suppressed",
+                "tool",
+                "verdict",
+                "version",
+                "warnings",
+            ],
+            "unexpected keys (no timestamps/hostnames/paths allowed)"
+        );
+
+        // File ordering changes raw diff bytes (so diff_sha256 changes), but counts/flags stay identical.
+        assert_ne!(ra.diff_sha256, rb.diff_sha256);
+        assert_eq!(ra.policy_sha256, rb.policy_sha256);
+        assert_eq!(ra.files_scanned, rb.files_scanned);
+        assert_eq!(ra.errors, rb.errors);
+        assert_eq!(ra.warnings, rb.warnings);
+        assert_eq!(ra.policy_modified, rb.policy_modified);
+        assert_eq!(ra.policy_weakened, rb.policy_weakened);
+        assert_eq!(ra.ci_weakened, rb.ci_weakened);
+
+        // Changing a policy setting alters policy_sha256 without altering diff_sha256.
+        let strict_cfg = Config::from_toml_str("profile = \"strict\"\n").unwrap();
+        let strict_report = analyze_diff_with_config(diff_a, &strict_cfg).unwrap();
+        let r_strict =
+            VerificationReceipt::from_run(&strict_cfg, diff_a, &strict_report, true).unwrap();
+        assert_ne!(ra.policy_sha256, r_strict.policy_sha256);
+        assert_eq!(ra.diff_sha256, r_strict.diff_sha256);
+
+        // Changing verdict alters output without changing either hash.
+        let r_pass = VerificationReceipt::from_run(&cfg, diff_a, &report_a, false).unwrap();
+        assert_eq!(r_pass.verdict, "pass");
+        assert_eq!(ra.policy_sha256, r_pass.policy_sha256);
+        assert_eq!(ra.diff_sha256, r_pass.diff_sha256);
+    }
 }
