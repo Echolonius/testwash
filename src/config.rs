@@ -492,3 +492,67 @@ fn glob_match_dp(
     memo[pi][ti] = Some(matched);
     matched
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn include_and_ignore_globs_match_windows_and_posix_paths() {
+        let cases = [
+            ("src/*.rs", "src/main.rs", true),
+            ("src/*.rs", "src/lib/main.rs", false),
+            ("src/**/*.rs", "src/main.rs", true),
+            ("src/**/*.rs", "src/lib/main.rs", true),
+            ("src/**/*.rs", "src/lib/sub/main.rs", true),
+            ("src/**/*.rs", "src/lib/main.cpp", false),
+            ("src/test?.rs", "src/test1.rs", true),
+            ("src/test?.rs", "src/test12.rs", false),
+        ];
+
+        for (pattern, path, matches) in cases {
+            let include_cfg = Config {
+                include: vec![pattern.to_string()],
+                ..Config::default()
+            };
+
+            let ignore_cfg = Config {
+                ignore: vec![pattern.to_string()],
+                ..Config::default()
+            };
+
+            let windows = path.replace('/', "\\");
+
+            for input in [path, windows.as_str()] {
+                assert_eq!(
+                    include_cfg.should_scan_path(input),
+                    matches,
+                    "include: {pattern} vs {input}"
+                );
+
+                assert_eq!(
+                    ignore_cfg.should_scan_path(input),
+                    !matches,
+                    "ignore: {pattern} vs {input}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ignore_takes_precedence_over_include() {
+        let cfg = Config {
+            include: vec!["src/**/*.rs".to_string()],
+            ignore: vec!["src/generated/**".to_string()],
+            ..Config::default()
+        };
+
+        for path in ["src/generated/main.rs", r"src\generated\main.rs"] {
+            assert!(!cfg.should_scan_path(path), "{path}");
+        }
+
+        for path in ["src/lib/main.rs", r"src\lib\main.rs"] {
+            assert!(cfg.should_scan_path(path), "{path}");
+        }
+    }
+}
