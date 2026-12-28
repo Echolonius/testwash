@@ -214,6 +214,28 @@ In a `pull_request` job, check out the full history (`fetch-depth: 0`) and insta
 
 If findings cause `testwash` to exit with status `1`, the step fails and the table still appears in the summary.
 
+### Single-line hook output (pre-commit & AI coding agents)
+
+For automated checks and AI coding agent hooks, pass `--staged --format hook` to scan staged changes and emit a single-line JSON decision payload (using the default `--hook-target generic` contract):
+
+```bash
+testwash --staged --format hook
+```
+
+Clean output (exit `0`):
+
+```json
+{"baselined":0,"decision":"allow","errors":0,"findings":[],"summary":"testwash: clean (0 findings across 1 file(s))","suppressed":0,"warnings":0}
+```
+
+Blocking output (exit `1`):
+
+```json
+{"baselined":0,"decision":"block","errors":1,"findings":[{"file":"tests/app_test.py","line":4,"message":"...","rule_id":"python/deleted-test","severity":"error"}],"summary":"testwash: blocked — 1 finding(s) (1 error(s), 0 warning(s)). Fix weakened, skipped, or deleted tests before continuing.","suppressed":0,"warnings":0}
+```
+
+With the default `--fail-on warning`, `testwash` exits `1` on errors or warnings. Add `--fail-on error` to block only on error-level findings (leaving warning-only diffs with `"decision":"allow"` and exit `0`). See [`docs/HOOKS.md`](docs/HOOKS.md) for target-specific `--hook-target` schemas and exit codes.
+
 <details>
 <summary><b>pre-commit hook & PR comment (Markdown)</b></summary>
 
