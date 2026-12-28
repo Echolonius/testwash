@@ -1,15 +1,15 @@
 # testwash Project Status & Handoff Log
 
-Last updated: **2026-12-27**
+Last updated: **2026-12-28**
 
 This file is the single source of truth for any new conversation, collaborator, or fresh agent session picking up `Echolonius/testwash`. See [`docs/OPERATIONS.md`](OPERATIONS.md) for the maintenance playbook and release checklist.
 
 ## Snapshot
 
-- **Latest tag:** `v0.17.1` (upgrades `tree-sitter` `0.27.3` + grammars, groups Dependabot updates, tightens `ci/workflow-weakened` & `deep/operator-overload-in-test`, hardens npm/PyPI wrappers, adds `release_versions_stay_in_sync` test, and adds adversarial patches `27`–`28`)
+- **Latest tag:** `v0.18.0` (adds cross-language `deep/dead-guard-or-swallow`, `cargo test --exclude`, `pytest --ignore`, `pyproject.toml` `norecursedirs`, infinite tolerance detection, removed `assert!` detection, and adversarial patches `29`–`39`)
 - **Languages (8 + CI YAML):** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`
-- **Rules:** 51 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
-- **Local tests:** 123/123 passing, `clippy -D warnings` clean, `fmt` clean
+- **Rules:** 52 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/dead-guard-or-swallow`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
+- **Local tests:** 125/125 passing, `clippy -D warnings` clean, `fmt` clean
 - **GitHub repo settings:** Discussions enabled (`has_discussions: true`), high-intent AI-agent & CI discovery topics set
 - **GitHub traction (as of 2026-12-26):** 0 external stars (1 total including owner), 0 forks, 0 watchers, 0 recorded 14-day views/clones (traffic API lags ~24h)
 
@@ -19,7 +19,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 - **GitHub Releases:** 4 targets (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `windows-x86_64`) + `SHA256SUMS.txt` + Sigstore build provenance attestations
 - **Install scripts:** `scripts/install.sh`, `scripts/install.ps1`
 - **Docker / OCI:** [`Dockerfile`](../Dockerfile) + `.dockerignore` (minimal distroless, non-root)
-- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (synced to `v0.17.1` checksums)
+- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (bumped to `v0.18.0` URLs; checksums sync after release)
 - **npm wrapper:** [`wrappers/npm/`](../wrappers/npm/) (ready to publish to npmjs)
 - **PyPI wrapper:** [`wrappers/pypi/`](../wrappers/pypi/) (ready to publish to PyPI)
 - **Pre-commit & GitHub Action:** `.pre-commit-hooks.yaml`, `action.yml`
@@ -36,7 +36,7 @@ Total real merged OSS PRs audited across sessions: **76+** across 15 major repos
 | `v0.15.0` | `rails/rails` (5), `rspec/rspec-core` (5), `laravel/framework` (5), `symfony/symfony` (5) | 19/20 clean; `rspec-core#3114` genuinely caught (*"Relax constraint for Ruby 3.4.0"*) | **0 false positives** on first run of Ruby & PHP analyzers |
 | `v0.16.0` | `rubocop/rubocop` (10), `sebastianbergmann/phpunit` (4), `laravel/framework` (6) | 19/20 clean; `laravel/framework#63076` genuinely caught (`$this->markTestSkipped`) | **0 false positives**; all 20 pinned at the time (80 total in `v0.16.0`) |
 
-**Adversarial suite (`benchmarks/manifest.json`):** 28/28 checked-in patches caught (**94 total manifest entries**: 28 adversarial + 66 real merged OSS PRs across Rust, Python, TS/JS, Go, Java, C#, Ruby, PHP, Dart, CI, runner configs, harnesses, and policy).
+**Adversarial suite (`benchmarks/manifest.json`):** 39/39 checked-in patches caught (**105 total manifest entries**: 39 adversarial + 66 real merged OSS PRs across Rust, Python, TS/JS, Go, Java, C#, Ruby, PHP, Dart, CI, runner configs, harnesses, and policy).
 
 ## Curated Directory Eligibility Notes
 

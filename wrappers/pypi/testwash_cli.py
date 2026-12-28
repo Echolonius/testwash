@@ -17,7 +17,7 @@ REPO = "Echolonius/testwash"
 try:
     DEFAULT_VERSION = importlib.metadata.version("testwash")
 except importlib.metadata.PackageNotFoundError:
-    DEFAULT_VERSION = "0.17.1"
+    DEFAULT_VERSION = "0.18.0"
 
 
 def resolve_asset() -> tuple[str, str]:

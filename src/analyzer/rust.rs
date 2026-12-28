@@ -298,6 +298,20 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 
     for rem in rem_left {
         if !rem.is_strong {
+            if in_test_scope && weak_added.is_empty() && strong_added_keys.is_empty() {
+                out_removed_asserts.push((
+                    rem.norm.clone(),
+                    Finding {
+                        rule_id: "rust/assertion-weakened".to_string(),
+                        severity: Severity::Error,
+                        language: Language::Rust,
+                        file: path.clone(),
+                        line: rem.line,
+                        message: format!("{} assertion was removed", rem.macro_name),
+                        evidence: rem.evidence,
+                    },
+                ));
+            }
             continue;
         }
         // Updating an expected value (`assert_eq!(add(2, 2), 5)` -> `assert_eq!(add(2, 2), 4)`)

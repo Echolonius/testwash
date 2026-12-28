@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-28
+
+### Added
+
+- **Cross-language control-flow neutralization check (`deep/dead-guard-or-swallow`, `strict` / opt-in):** detects added constant-false dead guards (`if False:`, `if (false)`, `if false`), indentation-aware unconditional early `return` / `return;` before remaining assertions, Python `with suppress(...)` / `with contextlib.suppress(...)`, and single-line or multi-line empty `catch {}` blocks in test files (zero-regex, allocation-light single-pass design; adversarial patches `29`–`34`).
+- **CI & runner-config hardening (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now catches `cargo test --exclude`, `pytest --ignore` / `--ignore-glob`, and `pyproject.toml` `norecursedirs` (adversarial patches `35`–`37`).
+- **Infinite numeric tolerance detection (`src/analyzer/python.rs`):** `python/tolerance-loosened` now catches `float("inf")` / `math.inf` / `np.inf` in `pytest.approx` / `math.isclose` / `allclose` even without a matching removed finite tolerance (adversarial patch `38`).
+- **Removed `assert!` / `debug_assert!` detection (`src/analyzer/rust.rs`):** `rust/assertion-weakened` now flags deleted weak assertions in test scope when no replacement assertion is added (adversarial patch `39`).
+
 ## [0.17.1] - 2026-12-27
 
 ### Changed

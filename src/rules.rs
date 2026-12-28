@@ -249,6 +249,12 @@ pub const RULES: &[RuleMeta] = &[
         default_severity: Severity::Warning,
     },
     RuleMeta {
+        id: "deep/dead-guard-or-swallow",
+        name: "DeepDeadGuardOrSwallow",
+        short_description: "Added dead guard (if False / if (false)), unconditional early return before assertions, contextlib.suppress, or empty catch block in a test file",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
         id: "diff/test-file-renamed",
         name: "TestFileRenamed",
         short_description: "Test file was renamed to a non-test path, dropping it from test discovery",

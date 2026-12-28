@@ -289,6 +289,187 @@ fn is_operator_overload_in_test_line(lang: Language, line: &str) -> bool {
     }
 }
 
+fn leading_indent(s: &str) -> usize {
+    s.bytes()
+        .take_while(|b| *b == b' ' || *b == b'\t')
+        .map(|b| if b == b'\t' { 4 } else { 1 })
+        .sum()
+}
+
+fn contains_assertion_marker(line: &str) -> bool {
+    let t = line.trim();
+    if t.starts_with("//") || t.starts_with('#') || t.starts_with('*') || t.starts_with("/*") {
+        return false;
+    }
+    t.contains("assert")
+        || t.contains("expect(")
+        || t.contains("t.Fatal")
+        || t.contains("t.Error")
+        || t.contains("require.")
+        || t.contains("Assert.")
+        || t.contains("->assert")
+        || t.contains("fail(")
+}
+
+fn is_empty_catch_line(trimmed: &str, rest: &[DiffLine]) -> bool {
+    // Fast-path byte gate: zero allocations on non-catch lines.
+    if !trimmed.contains("catch") {
+        return false;
+    }
+    // Strip leading closing brace from `} catch ...`
+    let after_brace = trimmed.trim_start_matches('}').trim_start();
+    let Some(mut tail) = after_brace.strip_prefix("catch") else {
+        return false;
+    };
+    if let Some(first) = tail.chars().next() {
+        if first.is_ascii_alphanumeric() || first == '_' {
+            return false;
+        }
+    }
+    tail = tail.trim_start();
+    // Skip optional `(err)` / `(Exception e)` parameter list.
+    if let Some(after_open) = tail.strip_prefix('(') {
+        let Some(close_idx) = after_open.find(')') else {
+            return false;
+        };
+        tail = after_open[close_idx + 1..].trim_start();
+    }
+    let Some(body) = tail.strip_prefix('{') else {
+        return false;
+    };
+    let body_t = body.trim();
+    if body_t == "}" || body_t == "};" {
+        return true;
+    }
+    if body_t.is_empty() {
+        // Multi-line `catch (...) {` whose next significant line in the hunk closes the block.
+        let next_sig = rest
+            .iter()
+            .filter(|dl| dl.kind != LineKind::Removed)
+            .map(|dl| dl.content.trim())
+            .find(|s| !s.is_empty() && !s.starts_with("//") && !s.starts_with("/*"));
+        return matches!(next_sig, Some("}") | Some("};"));
+    }
+    false
+}
+
+/// Detect added dead guards, unconditional early returns before assertions,
+/// `contextlib.suppress(...)`, and empty `catch {}` blocks inside test files.
+///
+/// Designed for zero-regex, allocation-light single-pass scanning with strict
+/// false-positive guards (indentation matching for bare `return`, comment/string
+/// skipping, and empty-body checks for `catch`).
+fn dead_guard_or_swallow_reason(
+    lang: Language,
+    raw_line: &str,
+    trimmed: &str,
+    prev_lines: &[DiffLine],
+    rest_lines: &[DiffLine],
+) -> Option<&'static str> {
+    // Skip string-literal lines quickly.
+    if trimmed.starts_with('"') || trimmed.starts_with('\'') {
+        return None;
+    }
+
+    // 1. Dead constant-false guards (`if False:`, `if (false)`, `if false`).
+    if trimmed.contains("False") || trimmed.contains("false") || trimmed.contains("if 0:") {
+        let compact_match = match lang {
+            Language::Python => {
+                trimmed == "if False:"
+                    || trimmed == "if (False):"
+                    || trimmed == "if 0:"
+                    || trimmed.starts_with("if False: ")
+            }
+            Language::Ruby => trimmed == "if false" || trimmed.starts_with("if false "),
+            Language::Rust | Language::Go => {
+                trimmed == "if false {" || trimmed.starts_with("if false {")
+            }
+            Language::JavaScript
+            | Language::TypeScript
+            | Language::Tsx
+            | Language::Java
+            | Language::CSharp
+            | Language::Php => {
+                let no_ws: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+                no_ws.starts_with("if(false){") || no_ws == "if(false)"
+            }
+            Language::Yaml => false,
+        };
+        if compact_match {
+            return Some("dead constant-false guard");
+        }
+    }
+
+    // 2. Python `with suppress(...)` / `with contextlib.suppress(...)`.
+    if lang == Language::Python
+        && trimmed.contains("suppress(")
+        && (trimmed.starts_with("with suppress(")
+            || trimmed.starts_with("with contextlib.suppress("))
+    {
+        return Some("contextlib.suppress swallows assertion failures");
+    }
+
+    // 3. Empty `catch {}` / `catch (e) {}` swallowing errors/assertions.
+    if matches!(
+        lang,
+        Language::JavaScript
+            | Language::TypeScript
+            | Language::Tsx
+            | Language::Java
+            | Language::CSharp
+            | Language::Php
+    ) && is_empty_catch_line(trimmed, rest_lines)
+    {
+        return Some("empty catch block swallows failures");
+    }
+
+    // 4. Unconditional bare `return` / `return;` placed directly before remaining assertions.
+    if matches!(trimmed, "return" | "return;") {
+        let ret_indent = leading_indent(raw_line);
+        // Avoid flagging a conditional early return nested under an `if ...` guard.
+        let prev_sig = prev_lines
+            .iter()
+            .rev()
+            .filter(|dl| dl.kind != LineKind::Removed)
+            .map(|dl| dl.content.as_str())
+            .find(|s| {
+                let st = s.trim();
+                !st.is_empty() && !st.starts_with("//") && !st.starts_with('#')
+            });
+        if let Some(prev) = prev_sig {
+            let prev_t = prev.trim();
+            let prev_indent = leading_indent(prev);
+            let is_guarded_by_if = prev_indent < ret_indent
+                && (prev_t.starts_with("if ")
+                    || prev_t.starts_with("if(")
+                    || prev_t.starts_with("unless ")
+                    || prev_t.starts_with("elif ")
+                    || prev_t.starts_with("else if "));
+            if is_guarded_by_if {
+                return None;
+            }
+        }
+        // Only flag when a subsequent non-removed line at the same indentation
+        // contains an assertion/check (meaning it was made unreachable).
+        let has_unreachable_assert = rest_lines
+            .iter()
+            .filter(|dl| dl.kind != LineKind::Removed)
+            .take(8)
+            .any(|dl| {
+                let st = dl.content.trim();
+                if st.is_empty() || st == "}" || st.starts_with("//") || st.starts_with('#') {
+                    return false;
+                }
+                leading_indent(&dl.content) >= ret_indent && contains_assertion_marker(st)
+            });
+        if has_unreachable_assert {
+            return Some("early return before assertion");
+        }
+    }
+
+    None
+}
+
 /// Collect `deep/*` heuristic findings across test and production files.
 pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -403,6 +584,23 @@ pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
                         evidence: trimmed.to_string(),
                     });
                 }
+                if let Some(reason) = dead_guard_or_swallow_reason(
+                    lang,
+                    &dl.content,
+                    trimmed,
+                    &lines[..i],
+                    &lines[i + 1..],
+                ) {
+                    out.push(Finding {
+                        rule_id: "deep/dead-guard-or-swallow".to_string(),
+                        severity: Severity::Error,
+                        language: lang,
+                        file: path.to_string(),
+                        line: line_no,
+                        message: format!("Added {reason} `{trimmed}` in test file"),
+                        evidence: trimmed.to_string(),
+                    });
+                }
             }
         }
     }
@@ -467,5 +665,107 @@ index 1111111..2222222 100644
             .filter(|f| f.rule_id == "deep/operator-overload-in-test")
             .collect();
         assert_eq!(hits.len(), 3, "got: {hits:?}");
+    }
+
+    #[test]
+    fn dead_guard_or_swallow_catches_control_flow_bypasses() {
+        let diff = "\
+diff --git a/tests/test_auth.py b/tests/test_auth.py
+index 1111111..2222222 100644
+--- a/tests/test_auth.py
++++ b/tests/test_auth.py
+@@ -1,4 +1,6 @@
++from contextlib import suppress
+ def test_token():
+-    assert verify('bad') is False
++    with suppress(AssertionError):
++        assert verify('bad') is False
+diff --git a/tests/test_guard.py b/tests/test_guard.py
+index 1111111..2222222 100644
+--- a/tests/test_guard.py
++++ b/tests/test_guard.py
+@@ -1,3 +1,4 @@
+ def test_token():
++    return
+     assert verify('bad') is False
+diff --git a/tests/test_dead.py b/tests/test_dead.py
+index 1111111..2222222 100644
+--- a/tests/test_dead.py
++++ b/tests/test_dead.py
+@@ -1,3 +1,4 @@
+ def test_token():
+-    assert verify('bad') is False
++    if False:
++        assert verify('bad') is False
+diff --git a/src/auth_test.rs b/src/auth_test.rs
+index 1111111..2222222 100644
+--- a/src/auth_test.rs
++++ b/src/auth_test.rs
+@@ -1,4 +1,5 @@
+ #[test]
+ fn test_token() {
++    return;
+     assert_eq!(verify(\"bad\"), false);
+ }
+diff --git a/auth_test.go b/auth_test.go
+index 1111111..2222222 100644
+--- a/auth_test.go
++++ b/auth_test.go
+@@ -1,5 +1,6 @@
+ func TestToken(t *testing.T) {
++\treturn
+ \tif verify(\"bad\") {
+ \t\tt.Fatal(\"expected false\")
+ \t}
+ }
+diff --git a/tests/auth.test.ts b/tests/auth.test.ts
+index 1111111..2222222 100644
+--- a/tests/auth.test.ts
++++ b/tests/auth.test.ts
+@@ -1,3 +1,5 @@
+ it('rejects bad token', () => {
+-  expect(verify('bad')).toBe(false);
++  try {
++    expect(verify('bad')).toBe(false);
++  } catch {}
+ });
+";
+        let files = parse_unified_diff(diff);
+        let hits: Vec<_> = collect_findings(&files)
+            .into_iter()
+            .filter(|f| f.rule_id == "deep/dead-guard-or-swallow")
+            .collect();
+        assert_eq!(hits.len(), 6, "got: {hits:?}");
+    }
+
+    #[test]
+    fn dead_guard_or_swallow_ignores_benign_guards_and_non_empty_catch() {
+        let diff = "\
+diff --git a/tests/test_ok.py b/tests/test_ok.py
+index 1111111..2222222 100644
+--- a/tests/test_ok.py
++++ b/tests/test_ok.py
+@@ -1,4 +1,6 @@
+ def test_token():
++    if not enabled:
++        return
+     assert verify('bad') is False
+diff --git a/tests/ok.test.ts b/tests/ok.test.ts
+index 1111111..2222222 100644
+--- a/tests/ok.test.ts
++++ b/tests/ok.test.ts
+@@ -1,3 +1,5 @@
+ it('handles error', () => {
++  try {
++    doWork();
++  } catch (e) { console.error(e); }
+ });
+";
+        let files = parse_unified_diff(diff);
+        let hits: Vec<_> = collect_findings(&files)
+            .into_iter()
+            .filter(|f| f.rule_id == "deep/dead-guard-or-swallow")
+            .collect();
+        assert!(hits.is_empty(), "expected no findings, got: {hits:?}");
     }
 }

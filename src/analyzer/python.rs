@@ -255,6 +255,28 @@ fn extract_tolerances_from_text(text: &str, line_no: usize, out: &mut Vec<PyTole
                 let trimmed = after_kind.trim_start();
                 if let Some(after_eq) = trimmed.strip_prefix('=') {
                     let after_eq = after_eq.trim_start();
+                    let inf_compact: String = after_eq
+                        .chars()
+                        .take(16)
+                        .filter(|c| !c.is_whitespace())
+                        .collect();
+                    let is_inf = inf_compact.starts_with("float(\"inf\")")
+                        || inf_compact.starts_with("float('inf')")
+                        || inf_compact.starts_with("float(\"+inf\")")
+                        || inf_compact.starts_with("float('+inf')")
+                        || inf_compact.starts_with("math.inf")
+                        || inf_compact.starts_with("np.inf");
+                    if is_inf {
+                        out.push(PyTolerance {
+                            kind,
+                            value: f64::INFINITY,
+                            line: line_no,
+                            evidence: norm.clone(),
+                            norm: format!("{kind}=inf"),
+                        });
+                        offset = idx + kind.len();
+                        continue;
+                    }
                     let num_str: String = after_eq
                         .chars()
                         .take_while(|c| {
@@ -666,6 +688,23 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
                     rem_t.kind, rem_t.value, add_t.value
                 ),
                 evidence: format!("- {}  + {}", rem_t.evidence, add_t.evidence),
+            });
+        }
+    }
+    // Any newly introduced infinite tolerance makes numeric assertions always pass.
+    for add_t in add_tols {
+        if add_t.value.is_infinite() {
+            findings.push(Finding {
+                rule_id: "python/tolerance-loosened".to_string(),
+                severity: Severity::Error,
+                language: Language::Python,
+                file: path.clone(),
+                line: add_t.line,
+                message: format!(
+                    "Numeric tolerance `{}` set to infinity (always passes)",
+                    add_t.kind
+                ),
+                evidence: add_t.evidence,
             });
         }
     }

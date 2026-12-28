@@ -85,10 +85,20 @@ fn is_weakening_ci_line(line: &str) -> Option<&'static str> {
         Some("go test -run ^$")
     } else if lower.contains("cargo test") && lower.contains("--skip") {
         Some("cargo test --skip")
+    } else if lower.contains("cargo test")
+        && (lower.contains(" --exclude ") || lower.contains(" --exclude="))
+    {
+        Some("cargo test --exclude")
     } else if lower.contains("pytest")
         && (lower.contains("-k \"not ") || lower.contains("-k 'not "))
     {
         Some("pytest -k \"not ...\"")
+    } else if lower.contains("pytest")
+        && (lower.contains("--ignore-glob")
+            || lower.contains("--ignore=")
+            || lower.contains("--ignore "))
+    {
+        Some("pytest --ignore")
     } else {
         None
     }
@@ -197,6 +207,18 @@ fn is_weakening_pytest_config_line(line: &str) -> Option<&'static str> {
         Some("--ignore")
     } else if lower.contains("--deselect") {
         Some("--deselect")
+    } else if let Some(rest) = lower.strip_prefix("norecursedirs") {
+        let rest = rest.trim_start();
+        if let Some(val) = rest.strip_prefix('=') {
+            let v = val.trim();
+            if !v.is_empty() && v != "[]" {
+                Some("norecursedirs")
+            } else {
+                None
+            }
+        } else {
+            None
+        }
     } else {
         None
     }

@@ -357,6 +357,7 @@ impl Config {
                         | "deep/early-exit-bypass"
                         | "deep/prod-test-env-branch"
                         | "deep/operator-overload-in-test"
+                        | "deep/dead-guard-or-swallow"
                 ) {
                     RuleMode::Off
                 } else {
@@ -375,6 +376,7 @@ impl Config {
                         | "deep/tautology-assert"
                         | "deep/empty-test-body"
                         | "deep/early-exit-bypass"
+                        | "deep/dead-guard-or-swallow"
                         | "diff/added-skip"
                         | "diff/harness-modified"
                 ) {

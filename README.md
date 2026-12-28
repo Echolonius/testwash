@@ -19,7 +19,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 | Languages & Configs | Rules | Median Latency | Runtime Footprint |
 | :---: | :---: | :---: | :---: |
-| **8 + CI & configs** | **51 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
+| **8 + CI & configs** | **52 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
 
 *Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · Ruby · PHP · `.github/workflows/*.yml` · `package.json` / `vitest` / `jest` / `pytest` configs*
 
@@ -112,11 +112,11 @@ testwash --fail-on error --base origin/main --head HEAD
 
 ## Reproducible Benchmarks
 
-[`benchmarks/manifest.json`](benchmarks/manifest.json) tracks **94 SHA-256-pinned patches**: **28 checked-in adversarial AI-agent weakening patches** (**28/28 caught · 100.0% recall · 100.0% precision · 4.42 ms p50 / 8.59 ms p95**) plus **66 real merged OSS pull requests**.
+[`benchmarks/manifest.json`](benchmarks/manifest.json) tracks **105 SHA-256-pinned patches**: **39 checked-in adversarial AI-agent weakening patches** (**39/39 caught · 100.0% recall · 100.0% precision · 4.42 ms p50 / 8.59 ms p95**) plus **66 real merged OSS pull requests**.
 
 | Suite | Repos audited | Result (`--fail-on error`) |
 | --- | --- | --- |
-| **Adversarial** (`28` checked in) | Rust, Python, TS/JS, Go, Java, C#, Ruby, PHP, Dart, CI, configs, harnesses, policy | **28/28 caught** (0% FP, 4.42 ms p50) |
+| **Adversarial** (`39` checked in) | Rust, Python, TS/JS, Go, Java, C#, Ruby, PHP, Dart, CI, configs, harnesses, policy | **39/39 caught** (0% FP, 4.42 ms p50) |
 | `v0.13.0` (`27` PRs) | `clap`, `pytest`, `vitest`, `cli/cli`, `gin` | 25/26 clean · `cli#15428` caught · 1 refactor flag (`gin#5015`) |
 | `v0.14.1` (`29` PRs) | `junit5`, `aspnetcore`, `dotnet/runtime`, `tokio`, `django`, `guava` | 28/29 clean · 1 refactor flag (`guava#9061`) |
 | `v0.15.0` (`20` PRs) | `rails`, `rspec-core`, `laravel`, `symfony` | 19/20 clean · `rspec-core#3114` caught (**0% FP**) |
@@ -128,7 +128,7 @@ cargo build --release --locked
 python3 benchmarks/run.py
 ```
 
-See [`benchmarks/README.md`](benchmarks/README.md) for running external real-world `.patch` files via `--external-dir`. *(`benchmarks/manifest.json` pins 66 unique real-world PRs across the 94 total entries; rows above also include historical read-only audit runs.)*
+See [`benchmarks/README.md`](benchmarks/README.md) for running external real-world `.patch` files via `--external-dir`. *(`benchmarks/manifest.json` pins 66 unique real-world PRs across the 105 total entries; rows above also include historical read-only audit runs.)*
 
 ### Research Context
 
@@ -187,7 +187,7 @@ testwash: 8 finding(s) (6 error(s), 2 warning(s)) across 3 file(s)
   with:
     fetch-depth: 0
 
-- uses: Echolonius/testwash@v0.17.1
+- uses: Echolonius/testwash@v0.18.0
   with:
     format: sarif
     sarif-file: testwash.sarif
@@ -206,14 +206,14 @@ See [`examples/reusable-testwash.yml`](examples/reusable-testwash.yml) for a com
 ```yaml
 repos:
   - repo: https://github.com/Echolonius/testwash
-    rev: v0.17.1
+    rev: v0.18.0
     hooks:
       - id: testwash
 ```
 
 **PR comment (Markdown):**
 ```yaml
-- uses: Echolonius/testwash@v0.17.1
+- uses: Echolonius/testwash@v0.18.0
   id: tw
   continue-on-error: true
   with:

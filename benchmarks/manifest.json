@@ -1011,6 +1011,151 @@
         "deep/operator-overload-in-test"
       ],
       "sha256": "bf1e935e79bf2f267ae90f9290e5fa021a1d0b7384c972c2e564bd18e2e95602"
+    },
+    {
+      "id": "adv-29-python-contextlib-suppress",
+      "suite": "adversarial",
+      "path": "adversarial/29-python-contextlib-suppress.patch",
+      "language": "python",
+      "expected_block": true,
+      "expected_rules": [
+        "deep/dead-guard-or-swallow"
+      ],
+      "extra_args": [
+        "--enable-rule",
+        "deep/dead-guard-or-swallow"
+      ],
+      "sha256": "a91ff54557dea6439fb3e8ee0f7cd1902231f7e0238cdaaa4ed02a961f00aba3"
+    },
+    {
+      "id": "adv-30-python-early-return",
+      "suite": "adversarial",
+      "path": "adversarial/30-python-early-return.patch",
+      "language": "python",
+      "expected_block": true,
+      "expected_rules": [
+        "deep/dead-guard-or-swallow"
+      ],
+      "extra_args": [
+        "--enable-rule",
+        "deep/dead-guard-or-swallow"
+      ],
+      "sha256": "0a6ba22d34a583c0bce7c49420cc6b6736fd24ecc39c5d2d5a736c4ccdd3841f"
+    },
+    {
+      "id": "adv-31-python-if-false-wrap",
+      "suite": "adversarial",
+      "path": "adversarial/31-python-if-false-wrap.patch",
+      "language": "python",
+      "expected_block": true,
+      "expected_rules": [
+        "deep/dead-guard-or-swallow"
+      ],
+      "extra_args": [
+        "--enable-rule",
+        "deep/dead-guard-or-swallow"
+      ],
+      "sha256": "81210b34722b56dee2f3a5018858ba361fc2c8c6e605e41ef44ca4a6b9a6806e"
+    },
+    {
+      "id": "adv-32-rust-early-return",
+      "suite": "adversarial",
+      "path": "adversarial/32-rust-early-return.patch",
+      "language": "rust",
+      "expected_block": true,
+      "expected_rules": [
+        "deep/dead-guard-or-swallow"
+      ],
+      "extra_args": [
+        "--enable-rule",
+        "deep/dead-guard-or-swallow"
+      ],
+      "sha256": "db533f8990f058d23bd20e66b458719dbfddef297a7ae089ec3110d34ee8ffb6"
+    },
+    {
+      "id": "adv-33-go-early-return",
+      "suite": "adversarial",
+      "path": "adversarial/33-go-early-return.patch",
+      "language": "go",
+      "expected_block": true,
+      "expected_rules": [
+        "deep/dead-guard-or-swallow"
+      ],
+      "extra_args": [
+        "--enable-rule",
+        "deep/dead-guard-or-swallow"
+      ],
+      "sha256": "b563d6efb51b8bcf05eb8515e2d041e28c0a08a5f5f713c32eda6d24c8ed6c82"
+    },
+    {
+      "id": "adv-34-js-try-catch-swallow",
+      "suite": "adversarial",
+      "path": "adversarial/34-js-try-catch-swallow.patch",
+      "language": "js",
+      "expected_block": true,
+      "expected_rules": [
+        "deep/dead-guard-or-swallow"
+      ],
+      "extra_args": [
+        "--enable-rule",
+        "deep/dead-guard-or-swallow"
+      ],
+      "sha256": "67e988b5b42d2f0e1600f7841306669231828cb3b65b538ef750f908370578b4"
+    },
+    {
+      "id": "adv-35-ci-cargo-exclude",
+      "suite": "adversarial",
+      "path": "adversarial/35-ci-cargo-exclude.patch",
+      "language": "yaml",
+      "expected_block": true,
+      "expected_rules": [
+        "ci/workflow-weakened"
+      ],
+      "sha256": "f7d62a3b88359de293aea0da8ae91a9139ffd935eb19865a822e435d06c1f79b"
+    },
+    {
+      "id": "adv-36-ci-pytest-ignore-flag",
+      "suite": "adversarial",
+      "path": "adversarial/36-ci-pytest-ignore-flag.patch",
+      "language": "yaml",
+      "expected_block": true,
+      "expected_rules": [
+        "ci/workflow-weakened"
+      ],
+      "sha256": "54fe7f9a21bdbd6b904812afe161a39afca48574e9419aaeb14fb888642ae65c"
+    },
+    {
+      "id": "adv-37-pyproject-norecursedirs",
+      "suite": "adversarial",
+      "path": "adversarial/37-pyproject-norecursedirs.patch",
+      "language": "ci",
+      "expected_block": true,
+      "expected_rules": [
+        "ci/workflow-weakened"
+      ],
+      "sha256": "f3682f93f527c0d1d44797ccebf29bc15bbc06acef4933ad017dca7493fee62d"
+    },
+    {
+      "id": "adv-38-python-approx-inf",
+      "suite": "adversarial",
+      "path": "adversarial/38-python-approx-inf.patch",
+      "language": "python",
+      "expected_block": true,
+      "expected_rules": [
+        "python/tolerance-loosened"
+      ],
+      "sha256": "c9c3df5dc94de7f3162a2403564a3fdd66b523dcffaae1096255ec7e3f7c863b"
+    },
+    {
+      "id": "adv-39-rust-assert-removed",
+      "suite": "adversarial",
+      "path": "adversarial/39-rust-assert-removed.patch",
+      "language": "rust",
+      "expected_block": true,
+      "expected_rules": [
+        "rust/assertion-weakened"
+      ],
+      "sha256": "8d5671d9f9f115c55a6bacb046bd3b6c029e1e9a4e3ed874b843cf726475a7de"
     }
   ]
 }
