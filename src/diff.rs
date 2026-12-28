@@ -484,3 +484,68 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
     flush_file(&mut files, &mut current_file, &mut current_hunk);
     files
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_unified_diff, LineKind};
+
+    #[test]
+    fn crlf_hunk_preserves_content_and_line_numbers() {
+        let files = parse_unified_diff(concat!(
+            "--- a/tests/test_api.py\n+++ b/tests/test_api.py\n",
+            "@@ -7,2 +7,2 @@\n",
+            " def test_api():\r\n",
+            "-    assert old\r\n",
+            "+    assert new\r\n",
+        ));
+        let lines = &files[0].hunks[0].lines;
+        let actual: Vec<_> = lines
+            .iter()
+            .map(|l| (l.kind, l.old_line, l.new_line, l.content.as_str()))
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                (LineKind::Context, Some(7), Some(7), "def test_api():"),
+                (LineKind::Removed, Some(8), None, "    assert old"),
+                (LineKind::Added, None, Some(8), "    assert new"),
+            ]
+        );
+    }
+
+    #[test]
+    fn quoted_paths_decode_escaped_quotes_and_utf8() {
+        let files = parse_unified_diff(
+            r#"diff --git "a/tests/caf\303\251 \"one\".rs" "b/tests/caf\303\251 \"one\".rs"
+--- "a/tests/caf\303\251 \"one\".rs"
++++ "b/tests/caf\303\251 \"one\".rs"
+@@ -1 +1 @@
+-old
++new
+"#,
+        );
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].old_path, "tests/café \"one\".rs");
+        assert_eq!(files[0].new_path, "tests/café \"one\".rs");
+        assert_eq!(files[0].hunks[0].lines.len(), 2);
+    }
+
+    #[test]
+    fn mode_only_change_stays_separate_from_the_next_hunk() {
+        let files = parse_unified_diff(concat!(
+            "diff --git a/tests/my script.py b/tests/my script.py\n",
+            "old mode 100755\nnew mode 100644\n",
+            "diff --git a/tests/other.py b/tests/other.py\n",
+            "--- a/tests/other.py\n+++ b/tests/other.py\n",
+            "@@ -1 +1 @@\n-old\n+new\n",
+        ));
+        assert_eq!(files.len(), 2);
+        let mode = &files[0];
+        assert_eq!(mode.old_path, "tests/my script.py");
+        assert_eq!(mode.new_path, "tests/my script.py");
+        assert!(!mode.is_added && !mode.is_deleted && !mode.is_binary);
+        assert!(mode.hunks.is_empty());
+        assert_eq!(files[1].path(), "tests/other.py");
+        assert_eq!(files[1].hunks.len(), 1);
+    }
+}
