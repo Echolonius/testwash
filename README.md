@@ -112,11 +112,11 @@ testwash --fail-on error --base origin/main --head HEAD
 
 ## Reproducible Benchmarks
 
-[`benchmarks/manifest.json`](benchmarks/manifest.json) tracks **92 SHA-256-pinned patches**: **26 checked-in adversarial AI-agent weakening patches** (**26/26 caught · 100.0% recall · 100.0% precision · 4.42 ms p50 / 8.59 ms p95**) plus **66 real merged OSS pull requests**.
+[`benchmarks/manifest.json`](benchmarks/manifest.json) tracks **94 SHA-256-pinned patches**: **28 checked-in adversarial AI-agent weakening patches** (**28/28 caught · 100.0% recall · 100.0% precision · 4.42 ms p50 / 8.59 ms p95**) plus **66 real merged OSS pull requests**.
 
 | Suite | Repos audited | Result (`--fail-on error`) |
 | --- | --- | --- |
-| **Adversarial** (`26` checked in) | Rust, Python, TS/JS, Go, Java, C#, Ruby, PHP, Dart, CI, configs, harnesses, policy | **26/26 caught** (0% FP, 4.42 ms p50) |
+| **Adversarial** (`28` checked in) | Rust, Python, TS/JS, Go, Java, C#, Ruby, PHP, Dart, CI, configs, harnesses, policy | **28/28 caught** (0% FP, 4.42 ms p50) |
 | `v0.13.0` (`27` PRs) | `clap`, `pytest`, `vitest`, `cli/cli`, `gin` | 25/26 clean · `cli#15428` caught · 1 refactor flag (`gin#5015`) |
 | `v0.14.1` (`29` PRs) | `junit5`, `aspnetcore`, `dotnet/runtime`, `tokio`, `django`, `guava` | 28/29 clean · 1 refactor flag (`guava#9061`) |
 | `v0.15.0` (`20` PRs) | `rails`, `rspec-core`, `laravel`, `symfony` | 19/20 clean · `rspec-core#3114` caught (**0% FP**) |
@@ -128,7 +128,7 @@ cargo build --release --locked
 python3 benchmarks/run.py
 ```
 
-See [`benchmarks/README.md`](benchmarks/README.md) for running external real-world `.patch` files via `--external-dir`. *(`benchmarks/manifest.json` pins 66 unique real-world PRs across the 92 total entries; rows above also include historical read-only audit runs.)*
+See [`benchmarks/README.md`](benchmarks/README.md) for running external real-world `.patch` files via `--external-dir`. *(`benchmarks/manifest.json` pins 66 unique real-world PRs across the 94 total entries; rows above also include historical read-only audit runs.)*
 
 ### Research Context
 
