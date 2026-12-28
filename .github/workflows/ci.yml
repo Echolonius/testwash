@@ -51,6 +51,9 @@ jobs:
       - name: Verify report preview SVG is up to date
         run: python3 scripts/gen_report_preview.py --check
 
+      - name: Verify versions, docs, and benchmark counts are in sync
+        run: python3 scripts/check_sync.py
+
   dogfood:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
