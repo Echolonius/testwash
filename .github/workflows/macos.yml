@@ -3,22 +3,40 @@ name: macOS CI
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - ".github/ISSUE_TEMPLATE/**"
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "schemas/**"
+      - "wrappers/**"
+      - "Formula/**"
+      - "server.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - ".github/workflows/macos.yml"
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - ".github/ISSUE_TEMPLATE/**"
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "schemas/**"
+      - "wrappers/**"
+      - "Formula/**"
+      - "server.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - ".github/workflows/macos.yml"
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:
 
 concurrency:
-  group: macos-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # PRs share a group and cancel superseded runs. Non-PR runs (push to main,
+  # schedule, workflow_dispatch) get unique run_id groups so GitHub's
+  # 1-active + 1-pending group limit never evicts main runs as "cancelled"
+  # (which renders the README badge as "failing").
+  group: ${{ github.event_name == 'pull_request' && format('macos-ci-pr-{0}', github.ref) || format('macos-ci-{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: read-all
 
