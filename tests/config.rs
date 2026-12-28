@@ -679,3 +679,73 @@ index 1111111..2222222 100644\n\
     assert!(!text_stdout.contains(secret));
     assert!(text_stdout.contains("[redacted]"));
 }
+
+#[test]
+fn cli_fail_on_truncated_forces_fail_closed_and_marks_receipt() {
+    let long_line = "x".repeat(8200);
+    let diff = format!(
+        "diff --git a/tests/test_big.py b/tests/test_big.py\n\
+index 1111111..2222222 100644\n\
+--- a/tests/test_big.py\n\
++++ b/tests/test_big.py\n\
+@@ -1,1 +1,2 @@\n\
+ def test_big():\n\
++    s = \"{long_line}\"\n"
+    );
+
+    // Without --fail-on-truncated, --fail-on error treats the warning as passing (exit 0).
+    let pass_out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--fail-on", "error"])
+        .write_stdin(diff.as_str())
+        .output()
+        .unwrap();
+    assert_eq!(pass_out.status.code(), Some(0));
+
+    let dir = tempdir().unwrap();
+    let receipt_path = dir.path().join("receipt.json");
+
+    // With --fail-on-truncated, --fail-on error fails closed (exit 1) and receipt records "fail".
+    let fail_out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args([
+            "--no-config",
+            "--fail-on",
+            "error",
+            "--fail-on-truncated",
+            "--receipt",
+            receipt_path.to_str().unwrap(),
+        ])
+        .write_stdin(diff.as_str())
+        .output()
+        .unwrap();
+    assert_eq!(fail_out.status.code(), Some(1));
+    let receipt: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipt_path).unwrap()).unwrap();
+    assert_eq!(receipt["verdict"].as_str(), Some("fail"));
+
+    // Even under --fail-on never, --fail-on-truncated fails closed (exit 1).
+    let never_out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--fail-on", "never", "--fail-on-truncated"])
+        .write_stdin(diff.as_str())
+        .output()
+        .unwrap();
+    assert_eq!(never_out.status.code(), Some(1));
+
+    // A normal non-truncated diff still passes with --fail-on-truncated.
+    let clean_diff = "diff --git a/tests/test_ok.py b/tests/test_ok.py\n\
+index 1111111..2222222 100644\n\
+--- a/tests/test_ok.py\n\
++++ b/tests/test_ok.py\n\
+@@ -1,1 +1,2 @@\n\
+ def test_ok():\n\
++    assert 1 == 1\n";
+    let clean_out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--fail-on", "error", "--fail-on-truncated"])
+        .write_stdin(clean_diff)
+        .output()
+        .unwrap();
+    assert_eq!(clean_out.status.code(), Some(0));
+}

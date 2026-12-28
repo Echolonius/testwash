@@ -164,6 +164,10 @@ struct Cli {
     #[arg(long, value_enum)]
     fail_on: Option<FailOnArg>,
 
+    /// Fail closed (exit 1) if any diff line exceeded the 8 KiB parser cap (`diff/line-truncated`), even under --fail-on error or never
+    #[arg(long)]
+    fail_on_truncated: bool,
+
     /// Fail if error findings exceed N (overrides config)
     #[arg(long, value_name = "N")]
     max_errors: Option<usize>,
@@ -631,7 +635,12 @@ fn run() -> Result<u8> {
             report.summary.baselined
         );
     }
-    let failed = cfg.should_fail(report.summary.errors, report.summary.warnings);
+    let has_truncated = report
+        .findings
+        .iter()
+        .any(|f| f.rule_id == "diff/line-truncated");
+    let failed = cfg.should_fail(report.summary.errors, report.summary.warnings)
+        || (cli.fail_on_truncated && has_truncated);
     if let Some(receipt_path) = cli.receipt.as_deref() {
         let receipt = VerificationReceipt::from_run(&cfg, &diff_text, &report, failed)?;
         let receipt_json = receipt.to_json_pretty()?;
