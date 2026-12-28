@@ -1,0 +1,22 @@
+[package]
+name = "testwash-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+testwash = { path = ".." }
+
+# Standalone workspace so fuzz dependencies never enter the root lockfile or cargo-deny graph.
+[workspace]
+
+[[bin]]
+name = "parse_unified_diff"
+path = "fuzz_targets/parse_unified_diff.rs"
+test = false
+doc = false
+bench = false
