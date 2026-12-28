@@ -2,7 +2,7 @@
 """Reproducible stdlib-only benchmark runner for testwash.
 
 Usage:
-    python3 benchmarks/run.py [--bin target/release/testwash] [--external-dir PATH]
+    python3 benchmarks/run.py [--bin target/release/testwash] [--external-dir PATH] [--max-p95-ms MS]
 """
 
 from __future__ import annotations
@@ -45,8 +45,14 @@ def main() -> int:
     ap.add_argument("--manifest", default=str(bench_dir / "manifest.json"))
     ap.add_argument("--external-dir", default=None, help="Directory holding external real-world .patch files")
     ap.add_argument("--fail-on", default="error", choices=["error", "warning"])
+    ap.add_argument(
+        "--max-p95-ms", type=float, metavar="MS",
+        help="Exit 1 if the unrounded p95 latency exceeds MS milliseconds",
+    )
     ap.add_argument("--json", dest="as_json", action="store_true")
     args = ap.parse_args()
+    if args.max_p95_ms is not None and (not math.isfinite(args.max_p95_ms) or args.max_p95_ms < 0):
+        ap.error("--max-p95-ms must be a finite, non-negative number")
 
     binary = pathlib.Path(args.binary)
     if not binary.is_file():
@@ -167,6 +173,10 @@ def main() -> int:
         for r in results:
             if r["outcome"] in ("FN", "FP"):
                 print(f"  [{r['outcome']}] {r['id']} ({r['ms']:.1f} ms) rules={r['rules']}")
+
+    if args.max_p95_ms is not None and p95 > args.max_p95_ms:
+        print(f"p95 latency {p95} ms exceeds --max-p95-ms {args.max_p95_ms} ms", file=sys.stderr)
+        return 1
 
     return 1 if checksum_fail else 0
 
