@@ -1,6 +1,16 @@
-# Protect CI workflows, schemas, benchmarks, and policy checks
+# Protect CI workflows, supply chain, schemas, benchmarks, and policy checks
 /.github/workflows/ @Echolonius
+/.clusterfuzzlite/   @Echolonius
+/fuzz/              @Echolonius
 /testwash.toml      @Echolonius
+/deny.toml          @Echolonius
+/Dockerfile         @Echolonius
+/SECURITY.md        @Echolonius
+/docs/STABILITY.md  @Echolonius
 /schemas/           @Echolonius
 /benchmarks/        @Echolonius
+/scripts/check_sync.py @Echolonius
+/src/config.rs      @Echolonius
 /src/policy_diff.rs @Echolonius
+/src/receipt.rs     @Echolonius
+/src/rules.rs       @Echolonius

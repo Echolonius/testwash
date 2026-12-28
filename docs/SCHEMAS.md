@@ -16,3 +16,5 @@ Both `report.schema.json` and `receipt.schema.json` are verified against real CL
 - **Minor releases (`0.x.y`):** Additive fields or new rules may be introduced; existing required fields keep their types and meanings.
 - **Breaking schema changes:** Require bumping `schema_version` (in receipts) or incrementing the major version.
 - **Rule IDs:** Deprecated rule IDs remain accepted in `testwash.toml` for at least one minor release before removal.
+
+For the full SemVer, CLI exit-code, deprecation, and integrity contract, see [`docs/STABILITY.md`](STABILITY.md).
