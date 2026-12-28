@@ -1,0 +1,52 @@
+name: False Positive / Bypass Report
+description: Report a clean PR that was falsely flagged, or a test-weakening bypass that slipped through
+title: "[corpus]: "
+labels: ["enhancement", "help wanted"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Report type
+      options:
+        - False positive (clean diff flagged)
+        - False negative / bypass (weakening missed)
+    validations:
+      required: true
+  - type: input
+    id: pr_or_ref
+    attributes:
+      label: Source PR URL or commit (if public)
+      placeholder: "https://github.com/owner/repo/pull/123"
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language / surface
+      options:
+        - Rust
+        - Python
+        - TypeScript / JavaScript
+        - Go
+        - Java
+        - C# / .NET
+        - Ruby
+        - PHP
+        - GitHub Actions / CI YAML
+        - Config / Policy
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal diff reproducer
+      description: Paste the smallest unified diff that demonstrates the false positive or bypass.
+      render: diff
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: Should this diff be clean, warning, or error — and which rule ID applies?
+    validations:
+      required: true

@@ -1,0 +1,24 @@
+name: Language / Test Runner Support
+description: Propose skip, ignore, or deleted-test heuristics for a new language or test framework
+title: "[lang]: "
+labels: ["enhancement", "help wanted"]
+body:
+  - type: input
+    id: language
+    attributes:
+      label: Language & test framework
+      placeholder: "e.g., Elixir (ExUnit), C++ (GoogleTest)"
+    validations:
+      required: true
+  - type: textarea
+    id: patterns
+    attributes:
+      label: Common skip / weaken patterns
+      description: List the annotations, helpers, or assertions that should be detected.
+    validations:
+      required: true
+  - type: textarea
+    id: test_files
+    attributes:
+      label: Typical test file globs
+      placeholder: "*_test.exs, test/**/*.exs"

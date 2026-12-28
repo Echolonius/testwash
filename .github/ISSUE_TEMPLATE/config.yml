@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: GitHub Discussions
+    url: https://github.com/Echolonius/testwash/discussions
+    about: Ask questions, share bypasses, or propose roadmap ideas.
+  - name: Benchmark Corpus Guide
+    url: https://github.com/Echolonius/testwash/blob/main/benchmarks/README.md
+    about: Learn how real OSS PR audits and adversarial patches are pinned.
