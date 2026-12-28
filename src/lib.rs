@@ -585,4 +585,37 @@ index 1111111..2222222 100644
             .collect();
         assert_eq!(hits.len(), 2, "got: {hits:?}");
     }
+
+    #[test]
+    fn allow_comment_ignores_markers_inside_string_literals() {
+        for line in [
+            r#"let s = "// testwash:allow";"#,
+            r##"let s = "# testwash:allow";"##,
+            r#"let s = '/* testwash:allow */';"#,
+            "let s = `// testwash:allow`;",
+            r#"let url = "https://example.com/# testwash:allow";"#,
+            r#"let msg = "escaped \" // testwash:allow";"#,
+        ] {
+            assert!(
+                !line_has_allow_comment(line),
+                "string literal should not suppress: {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn allow_comment_matches_real_comments_and_escaped_quotes() {
+        for line in [
+            "x = 1 // testwash:allow",
+            "x = 1 # testwash:allow",
+            "x = 1 /* TESTWASH:ALLOW */",
+            r#"let msg = "escaped \" quote"; // testwash:allow"#,
+            r#"let path = "trailing \\"; // testwash:allow"#,
+        ] {
+            assert!(
+                line_has_allow_comment(line),
+                "real comment should suppress: {line}"
+            );
+        }
+    }
 }
