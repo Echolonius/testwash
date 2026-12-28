@@ -43,3 +43,10 @@ On Windows with the GNU toolchain, prefix Cargo commands with `+stable-x86_64-pc
 <!-- testwash:transparency-policy mode=self-verified source=Cargo.toml,src/rules.rs,src/ -->
 
 - Never rely on agent memory to keep `TRANSPARENCY.md` accurate: `scripts/check_sync.py` automatically verifies every `.rs` file under `src/` is mapped, the rule count matches `src/rules.rs`, and no unexpected HTTP/network crates enter `[dependencies]` in `Cargo.toml`.
+
+## External OSS & Docs Judgment (Cross-Device Persistence)
+
+- **Always read the target repo's `CONTRIBUTING.md` first** before opening any external issue or PR — check CLA requirements, issue-first / RFC expectations, PR templates, and any AI-assisted-development disclosure rules. Never open an unsolicited PR before an issue is discussed and welcomed.
+- **Lead with honest read-only scans:** evaluate recent merged PRs read-only and report exact results (including clean/zero-finding PRs and known limitations). Prefer unifying with existing CI jobs (e.g., `$GITHUB_STEP_SUMMARY`) over proposing extra workflow files.
+- **Progressive disclosure in docs & UI:** keep top-of-page layouts clean (don't stack reactive edits above the fold). Evaluate the full `README.md` before editing; lead with scannable high-level outcomes and let readers drill deeper as needed.
+- **Windows Python tip:** if bare `python` / `python3` hits the Windows Store stub, check `uv` installs under `%APPDATA%\uv\python\` (or `~\.local\bin\python*.exe`) before skipping Python verification scripts.

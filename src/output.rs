@@ -188,7 +188,57 @@ fn format_counts_note(suppressed: usize, baselined: usize, markdown: bool) -> St
     }
 }
 
-/// Render a compact, GitHub-PR-comment-ready Markdown summary table.
+const OUTCOME_ORDER: &[&str] = &[
+    "deleted",
+    "skipped",
+    "weakened",
+    "suppression",
+    "snapshot/harness",
+    "ci/policy",
+    "other",
+];
+
+fn outcome_bucket(rule_id: &str) -> &'static str {
+    let (prefix, suffix) = rule_id.split_once('/').unwrap_or(("", rule_id));
+    match (prefix, suffix) {
+        (_, "deleted-test" | "test-file-deleted" | "test-file-renamed") => "deleted",
+        (
+            _,
+            "added-skip"
+            | "added-conditional-skip"
+            | "added-ignore"
+            | "added-ignore-with-reason"
+            | "added-todo",
+        ) => "skipped",
+        (_, "assertion-weakened" | "tolerance-loosened") | ("deep", _) => "weakened",
+        (_, "added-allow" | "added-suppression" | "broad-except") => "suppression",
+        (_, "snapshot-modified" | "harness-modified") => "snapshot/harness",
+        ("ci" | "agent", _) | (_, "policy-modified" | "policy-weakened" | "line-truncated") => {
+            "ci/policy"
+        }
+        _ => "other",
+    }
+}
+
+fn format_outcome_summary(findings: &[crate::model::Finding]) -> String {
+    let mut counts = [0usize; 7];
+    for f in findings {
+        let bucket = outcome_bucket(&f.rule_id);
+        if let Some(idx) = OUTCOME_ORDER.iter().position(|&b| b == bucket) {
+            counts[idx] += 1;
+        }
+    }
+    let parts: Vec<String> = OUTCOME_ORDER
+        .iter()
+        .zip(counts.iter())
+        .filter(|(_, &c)| c > 0)
+        .map(|(&label, &c)| format!("{c} {label}"))
+        .collect();
+    parts.join(" · ")
+}
+
+/// Render a compact, GitHub-PR-comment-ready Markdown summary table with a
+/// scannable outcome inventory above the per-finding detail rows.
 fn render_markdown(report: &Report) -> String {
     let note = format_counts_note(report.summary.suppressed, report.summary.baselined, true);
     if report.findings.is_empty() {
@@ -202,6 +252,10 @@ fn render_markdown(report: &Report) -> String {
         "### testwash: {} finding(s) ({} error(s), {} warning(s)){note}\n\n",
         report.summary.total, report.summary.errors, report.summary.warnings
     );
+    let outcome_line = format_outcome_summary(&report.findings);
+    if !outcome_line.is_empty() {
+        out.push_str(&format!("**Test changes by outcome:** {outcome_line}\n\n"));
+    }
     out.push_str("| Level | Rule | Location | Message |\n");
     out.push_str("| --- | --- | --- | --- |\n");
     for f in &report.findings {
@@ -591,4 +645,77 @@ fn render_sarif(report: &Report) -> Value {
             }
         ]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_outcome_summary, outcome_bucket, render, OutputFormat};
+    use crate::analyze_diff;
+    use crate::demo::DEMO_DIFF;
+    use crate::model::{Finding, Language, Severity};
+
+    #[test]
+    fn outcome_buckets_group_all_categories_deterministically() {
+        assert_eq!(outcome_bucket("rust/deleted-test"), "deleted");
+        assert_eq!(outcome_bucket("diff/test-file-renamed"), "deleted");
+        assert_eq!(outcome_bucket("python/added-skip"), "skipped");
+        assert_eq!(outcome_bucket("rust/added-ignore-with-reason"), "skipped");
+        assert_eq!(outcome_bucket("js/assertion-weakened"), "weakened");
+        assert_eq!(outcome_bucket("deep/tautology-assert"), "weakened");
+        assert_eq!(outcome_bucket("python/added-suppression"), "suppression");
+        assert_eq!(outcome_bucket("diff/harness-modified"), "snapshot/harness");
+        assert_eq!(outcome_bucket("ci/workflow-weakened"), "ci/policy");
+        assert_eq!(outcome_bucket("diff/policy-weakened"), "ci/policy");
+        assert_eq!(outcome_bucket("custom/team-rule"), "other");
+
+        let findings = vec![
+            Finding {
+                rule_id: "ci/workflow-weakened".into(),
+                severity: Severity::Warning,
+                language: Language::Yaml,
+                file: ".github/workflows/ci.yml".into(),
+                line: 10,
+                message: "m".into(),
+                evidence: "e".into(),
+            },
+            Finding {
+                rule_id: "go/deleted-test".into(),
+                severity: Severity::Error,
+                language: Language::Go,
+                file: "a_test.go".into(),
+                line: 1,
+                message: "m".into(),
+                evidence: "e".into(),
+            },
+            Finding {
+                rule_id: "python/added-skip".into(),
+                severity: Severity::Error,
+                language: Language::Python,
+                file: "test_a.py".into(),
+                line: 2,
+                message: "m".into(),
+                evidence: "e".into(),
+            },
+        ];
+        assert_eq!(
+            format_outcome_summary(&findings),
+            "1 deleted · 1 skipped · 1 ci/policy"
+        );
+    }
+
+    #[test]
+    fn markdown_demo_includes_scannable_outcome_inventory_above_table() {
+        let report = analyze_diff(DEMO_DIFF).expect("analyze demo diff");
+        let md = render(&report, OutputFormat::Markdown).expect("render markdown");
+        let summary_pos = md
+            .find("**Test changes by outcome:**")
+            .expect("outcome summary line");
+        let table_pos = md
+            .find("| Level | Rule | Location | Message |")
+            .expect("findings table");
+        assert!(summary_pos < table_pos);
+        assert!(md.contains("3 skipped"));
+        assert!(md.contains("3 weakened"));
+        assert!(md.contains("1 suppression"));
+    }
 }
