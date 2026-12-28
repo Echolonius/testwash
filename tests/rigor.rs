@@ -2206,3 +2206,54 @@ new file mode 100644
         r.findings
     );
 }
+
+#[test]
+fn regression_diff_line_truncated_8kib_boundary_and_inline_allow() {
+    let prefix = "assert True #";
+    let exact_cap = format!("{prefix}{}", "a".repeat(8192 - prefix.len()));
+    assert_eq!(exact_cap.len(), 8192);
+    let under_diff = format!(
+        "diff --git a/tests/test_cap.py b/tests/test_cap.py\n\
+index 1111111..2222222 100644\n\
+--- a/tests/test_cap.py\n\
++++ b/tests/test_cap.py\n\
+@@ -1,1 +1,2 @@\n\
++{exact_cap}\n"
+    );
+    let under = analyze_diff(&under_diff).unwrap();
+    assert!(
+        !under
+            .findings
+            .iter()
+            .any(|f| f.rule_id == "diff/line-truncated"),
+        "line at exactly 8192 bytes must not emit diff/line-truncated: {:?}",
+        under.findings
+    );
+
+    let over_cap = format!("{prefix}{}", "a".repeat(8193 - prefix.len()));
+    assert_eq!(over_cap.len(), 8193);
+    let over_diff = format!(
+        "diff --git a/tests/test_cap.py b/tests/test_cap.py\n\
+index 1111111..2222222 100644\n\
+--- a/tests/test_cap.py\n\
++++ b/tests/test_cap.py\n\
+@@ -1,1 +1,3 @@\n\
++# testwash:allow\n\
++{over_cap}\n"
+    );
+    let over = analyze_diff(&over_diff).unwrap();
+    let hits: Vec<_> = over
+        .findings
+        .iter()
+        .filter(|f| f.rule_id == "diff/line-truncated")
+        .collect();
+    assert_eq!(
+        hits.len(),
+        1,
+        "8193-byte line must emit diff/line-truncated even with inline testwash:allow: {:?}",
+        over.findings
+    );
+    assert_eq!(hits[0].file, "tests/test_cap.py");
+    assert_eq!(hits[0].severity, Severity::Warning);
+    assert_eq!(hits[0].line, 2);
+}
