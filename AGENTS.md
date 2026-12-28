@@ -27,6 +27,7 @@ On Windows with the GNU toolchain, prefix Cargo commands with `+stable-x86_64-pc
 ## Integrity Rules
 
 - Never weaken, skip, or delete tests to make CI pass.
+- Never add `continue-on-error: true` to test jobs to mask runner timeouts or failures; macOS tests live in their own strictly blocking workflow (`.github/workflows/macos.yml`) with a dedicated badge in `README.md` so GitHub macOS queue waits don't obscure Linux/Windows `CI` status.
 - Never silence `diff/policy-modified`, `diff/policy-weakened`, or `diff/line-truncated` with inline `testwash:allow` comments.
 - Keep `docs/STATUS.md`, `ROADMAP.md`, and `benchmarks/README.md` counts aligned with `benchmarks/manifest.json`.
 
