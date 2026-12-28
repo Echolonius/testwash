@@ -187,7 +187,7 @@ testwash: 8 finding(s) (6 error(s), 2 warning(s)) across 3 file(s)
   with:
     fetch-depth: 0
 
-- uses: Echolonius/testwash@v0.17.0
+- uses: Echolonius/testwash@v0.17.1
   with:
     format: sarif
     sarif-file: testwash.sarif
@@ -206,14 +206,14 @@ See [`examples/reusable-testwash.yml`](examples/reusable-testwash.yml) for a com
 ```yaml
 repos:
   - repo: https://github.com/Echolonius/testwash
-    rev: v0.17.0
+    rev: v0.17.1
     hooks:
       - id: testwash
 ```
 
 **PR comment (Markdown):**
 ```yaml
-- uses: Echolonius/testwash@v0.17.0
+- uses: Echolonius/testwash@v0.17.1
   id: tw
   continue-on-error: true
   with:
