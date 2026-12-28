@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-28
+
+### Added
+
+- **Scannable Test-Changes Inventory summary (`src/output.rs`, #98):** `--format markdown` now displays a deterministic, outcome-grouped summary line (**`deleted` · `skipped` · `weakened` · `suppression` · `snapshot/harness` · `ci/policy` · `other`**) above the detailed findings table for fast PR review and `$GITHUB_STEP_SUMMARY`.
+- **Dedicated strictly blocking macOS CI workflow (`.github/workflows/macos.yml`):** isolates `macos-latest` from the fast Linux/Windows `CI` matrix with zero `continue-on-error` and a separate **macOS CI** badge in `README.md`.
+- **Community issue templates (`.github/ISSUE_TEMPLATE/`):** added `false_positive.yml`, `language_request.yml`, and `config.yml`.
+- **Expanded test coverage (145 passing tests):** unit tests for `src/rules.rs` invariants (#91), `src/demo.rs` output formats (#93), `src/config.rs` globs & invalid configs (#89, #96), `src/diff.rs` CRLF/quoted/mode-only boundaries (#90), `src/mcp.rs` schema/error/EOF handling (#97), and `src/output.rs` HTML XSS escaping & strict CSP (#99).
+
+### Changed
+
+- **Performance (`src/analyzer/deep.rs`, #87):** removed per-line `Vec` allocation in `is_empty_test_body_line` via borrowed slice + `.take(6)`.
+- **Documentation & progressive disclosure (`README.md`, `AGENTS.md`):** added jump-link TOC, baseline comparison rows (**Code coverage**, **`git diff`**, **LLM PR review**), drop-in `$GITHUB_STEP_SUMMARY` (#88) and `--staged --format hook` (#95) recipes, synced `## Rules (52)` (`deep/dead-guard-or-swallow`), and persisted cross-device OSS contribution rules in `AGENTS.md`.
+
 ## [0.18.0] - 2026-12-28
 
 ### Added

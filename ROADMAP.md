@@ -4,7 +4,7 @@
 
 ---
 
-## Shipped (v0.1 – v0.18.0)
+## Shipped (v0.1 – v0.19.0)
 
 - Standalone Rust binary (`~6.8 MB`) with **0 runtime dependencies**, **~4–19 ms** typical PR latency.
 - **8 languages + CI YAML & runner configs:** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`, and `package.json`/`vitest`/`jest`/`pytest` configs.

@@ -6,12 +6,12 @@ This file is the single source of truth for any new conversation, collaborator, 
 
 ## Snapshot
 
-- **Latest tag:** `v0.18.0` (adds cross-language `deep/dead-guard-or-swallow`, `cargo test --exclude`, `pytest --ignore`, `pyproject.toml` `norecursedirs`, infinite tolerance detection, removed `assert!` detection, and adversarial patches `29`–`39`)
+- **Latest tag:** `v0.19.0` (adds outcome-grouped Test-Changes Inventory summary in `--format markdown`, split strictly blocking `macos.yml`, progressive-disclosure README polish, issue templates, and community PRs `#87`–`#90`, `#95`–`#97`, `#99`)
 - **Languages (8 + CI YAML):** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`
 - **Rules:** 52 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/dead-guard-or-swallow`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
-- **Local tests:** 125/125 passing, `clippy -D warnings` clean, `fmt` clean
+- **Local tests:** 145/145 passing, `clippy -D warnings` clean, `fmt` clean
 - **GitHub repo settings:** Discussions enabled (`has_discussions: true`), high-intent AI-agent & CI discovery topics set
-- **GitHub traction (as of 2026-12-26):** 0 external stars (1 total including owner), 0 forks, 0 watchers, 0 recorded 14-day views/clones (traffic API lags ~24h)
+- **GitHub traction (as of 2026-12-28):** 1 total star, **8 forks**, 0 watchers, **50 open issues**
 
 ## Distribution Readiness
 
@@ -19,7 +19,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 - **GitHub Releases:** 4 targets (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `windows-x86_64`) + `SHA256SUMS.txt` + Sigstore build provenance attestations
 - **Install scripts:** `scripts/install.sh`, `scripts/install.ps1`
 - **Docker / OCI:** [`Dockerfile`](../Dockerfile) + `.dockerignore` (minimal distroless, non-root)
-- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (synced to `v0.18.0` checksums)
+- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (update checksums after `v0.19.0` release assets publish)
 - **npm wrapper:** [`wrappers/npm/`](../wrappers/npm/) (ready to publish to npmjs)
 - **PyPI wrapper:** [`wrappers/pypi/`](../wrappers/pypi/) (ready to publish to PyPI)
 - **Pre-commit & GitHub Action:** `.pre-commit-hooks.yaml`, `action.yml`
@@ -40,7 +40,8 @@ Total real merged OSS PRs audited across sessions: **76+** across 15 major repos
 
 ## Curated Directory Eligibility Notes
 
-- **`github/awesome-copilot`:** PR opened — [`github/awesome-copilot#7544`](https://github.com/github/awesome-copilot/pull/7544) (`hooks/testwash-test-integrity`).
+- **`github/awesome-copilot`:** PR opened — [`github/awesome-copilot#7544`](https://github.com/github/awesome-copilot/pull/7544) (`hooks/testwash-test-integrity`, all 14 Copilot review comments resolved; CI checks green, awaiting maintainer).
+- **`myugan/awesome-cicd-security`:** PR opened — [`myugan/awesome-cicd-security#87`](https://github.com/myugan/awesome-cicd-security/pull/87) (adds `testwash` under **Tools**).
 - **`hesreallyhim/awesome-claude-code`** (checked 2026-12-26): requires **>= 14 days old** (eligible **2027-01-09**) or **>= 100 stars**, submitted via the web UI issue form. **Do not submit before 2027-01-09.**
 - **`punkpeye/awesome-mcp-servers`** (checked 2026-12-26): requires a backlink to a `glama.ai/mcp/servers` listing.
 - **`analysis-tools-dev/static-analysis`** (checked 2026-12-26): requires **6 months public age**, **>= 20 GitHub stars**, and **> 1 human contributor** (bots excluded). **Do not submit yet** — their CI bot auto-closes ineligible PRs.
@@ -49,6 +50,6 @@ Total real merged OSS PRs audited across sessions: **76+** across 15 major repos
 
 1. **`v0.16.4` release & Homebrew sync** — **done** (`run 52053960320` green; `Formula/testwash.rb` synced to `v0.16.4` checksums).
 2. **Code organization & starter presets** — **done** (`src/analyzer/deep.rs` extracted from `src/lib.rs`, 5 validated configs in `examples/configs/`, `diff/harness-modified` rule added).
-3. Address the 2 `copilot-pull-request-reviewer` notes on [`github/awesome-copilot#7544`](https://github.com/github/awesome-copilot/pull/7544).
+3. Wait for maintainer review on [`github/awesome-copilot#7544`](https://github.com/github/awesome-copilot/pull/7544) (all 14 review comments resolved) and [`myugan/awesome-cicd-security#87`](https://github.com/myugan/awesome-cicd-security/pull/87).
 4. Submit to `hesreallyhim/awesome-claude-code` on or after **2027-01-09** (via web UI issue form).
 5. Track open issue [`#30`](https://github.com/Echolonius/testwash/issues/30) (*automated npm/PyPI/MCP publishing in `release.yml`*, targeted by PR [`#31`](https://github.com/Echolonius/testwash/pull/31), awaiting opt-in `vars.*` gates and registry account setup).
