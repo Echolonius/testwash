@@ -83,6 +83,16 @@ def main() -> int:
     adv = sum(1 for p in patches if p.get("suite") == "adversarial")
     real = total - adv
 
+    if (
+        f"**{total} SHA-256-pinned patches**" not in readme
+        or f"**{adv} checked-in adversarial AI-agent weakening patches**" not in readme
+        or f"**{adv}/{adv} caught" not in readme
+        or f"across the {total} total entries" not in readme
+    ):
+        errors.append(
+            f"README.md benchmark counts out of sync (expected {adv} adversarial, {total} total)"
+        )
+
     bench_readme = read_text("benchmarks/README.md")
     if f"{adv} realistic small patches" not in bench_readme or f"{real} unique merged pull requests" not in bench_readme or f"({total} total entries)" not in bench_readme:
         errors.append(f"benchmarks/README.md counts out of sync (expected {adv} adversarial, {real} real, {total} total)")

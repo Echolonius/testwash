@@ -9,7 +9,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 - **Latest tag:** `v0.17.1` (upgrades `tree-sitter` `0.27.3` + grammars, groups Dependabot updates, tightens `ci/workflow-weakened` & `deep/operator-overload-in-test`, hardens npm/PyPI wrappers, adds `release_versions_stay_in_sync` test, and adds adversarial patches `27`–`28`)
 - **Languages (8 + CI YAML):** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`
 - **Rules:** 51 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
-- **Local tests:** 122/122 passing, `clippy -D warnings` clean, `fmt` clean
+- **Local tests:** 123/123 passing, `clippy -D warnings` clean, `fmt` clean
 - **GitHub repo settings:** Discussions enabled (`has_discussions: true`), high-intent AI-agent & CI discovery topics set
 - **GitHub traction (as of 2026-12-26):** 0 external stars (1 total including owner), 0 forks, 0 watchers, 0 recorded 14-day views/clones (traffic API lags ~24h)
 
