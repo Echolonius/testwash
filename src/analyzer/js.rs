@@ -232,6 +232,15 @@ fn find_early_returns_in_test_call(
     }
 }
 
+#[derive(Debug, Clone)]
+struct JsEach {
+    line: usize,
+    evidence: String,
+    callee: String,
+    arg: String,
+    is_empty: bool,
+}
+
 #[derive(Default)]
 struct JsSideItems {
     tests: Vec<JsItem>,
@@ -239,6 +248,7 @@ struct JsSideItems {
     suppressions: Vec<JsItem>,
     expects: Vec<JsExpect>,
     aliases: HashMap<String, String>,
+    each_calls: Vec<JsEach>,
 }
 
 fn extract_side_items(
@@ -346,9 +356,29 @@ fn extract_side_items(
                             continue;
                         } else if matches!(
                             func_text,
-                            "it" | "test" | "describe" | "it.each" | "test.each"
+                            "it" | "test" | "describe" | "it.each" | "test.each" | "describe.each"
                         ) {
                             let arg = first_arg_text(node, src).unwrap_or_default();
+                            if matches!(func_text, "it.each" | "test.each" | "describe.each") {
+                                let compact: String =
+                                    arg.chars().filter(|c| !c.is_whitespace()).collect();
+                                let is_array = compact.starts_with('[') && compact.ends_with(']');
+                                if is_array {
+                                    if let Some(line_no) =
+                                        touches_changed(f_start, f_end, line_map, 0)
+                                    {
+                                        let ev =
+                                            lines.get(f_start).copied().unwrap_or(func_text).trim();
+                                        out.each_calls.push(JsEach {
+                                            line: line_no,
+                                            evidence: ev.to_string(),
+                                            callee: func_text.to_string(),
+                                            arg: arg.clone(),
+                                            is_empty: compact == "[]",
+                                        });
+                                    }
+                                }
+                            }
                             if let Some(opt_flag) = test_option_flag(node, src) {
                                 if let Some(line_no) = touches_changed(f_start, f_end, line_map, 0)
                                 {
@@ -365,7 +395,7 @@ fn extract_side_items(
                                         key: format!("{func_text}{suffix}({arg})"),
                                     });
                                 }
-                            } else if func_text != "describe" {
+                            } else if !matches!(func_text, "describe" | "describe.each") {
                                 if let Some(line_no) = touches_changed(f_start, f_end, line_map, 0)
                                 {
                                     let ev =
@@ -585,6 +615,32 @@ pub fn analyze(file: &FileDiff, lang: Language) -> Result<FileAnalysis> {
     let (del_tests, add_tests_left) = cancel_unchanged(rem.tests, add.tests, |i| i.key.clone());
     let (_, new_skips) = cancel_unchanged(rem.skips, add.skips, |i| i.key.clone());
 
+    let (mut rem_each, add_each) = cancel_unchanged(rem.each_calls, add.each_calls, |e| {
+        format!("{}:{}", e.callee, e.is_empty)
+    });
+    let mut emptied_each_keys: HashSet<String> = HashSet::new();
+    for add_e in add_each {
+        if !add_e.is_empty {
+            continue;
+        }
+        if let Some(pos) = rem_each
+            .iter()
+            .position(|r| !r.is_empty && r.callee == add_e.callee)
+        {
+            let rem_e = rem_each.swap_remove(pos);
+            emptied_each_keys.insert(format!("{}({})", rem_e.callee, rem_e.arg));
+            findings.push(Finding {
+                rule_id: "js/added-skip".to_string(),
+                severity: Severity::Error,
+                language: lang,
+                file: path.clone(),
+                line: add_e.line,
+                message: format!("{}([]) emptied test cases (runs zero cases)", add_e.callee),
+                evidence: format!("- {}  + {}", rem_e.evidence, add_e.evidence),
+            });
+        }
+    }
+
     let skipped_args: HashSet<&str> = new_skips
         .iter()
         .filter(|s| {
@@ -597,6 +653,9 @@ pub fn analyze(file: &FileDiff, lang: Language) -> Result<FileAnalysis> {
     let out_removed_tests = del_tests
         .into_iter()
         .filter(|item| {
+            if emptied_each_keys.contains(&item.key) {
+                return false;
+            }
             let arg = item.key.split_once('(').map(|(_, rest)| rest).unwrap_or("");
             arg.is_empty() || !skipped_args.contains(arg)
         })
@@ -772,5 +831,66 @@ index 1111111..2222222 100644
         assert_eq!(hard.len(), 1, "expected exactly 1 hard skip, got: {hard:?}");
         assert_eq!(hard[0].severity, Severity::Error);
         assert_eq!(hard[0].line, 7);
+    }
+
+    #[test]
+    fn flags_test_each_and_it_each_emptied_to_empty_array() {
+        let diff = "\
+diff --git a/src/math.test.ts b/src/math.test.ts
+index 1111111..2222222 100644
+--- a/src/math.test.ts
++++ b/src/math.test.ts
+@@ -1,4 +1,4 @@
+-test.each([1, 2, 3])('adds %i', (n) => {
++test.each([])('adds %i', (n) => {
+   expect(n + 1).toBeGreaterThan(n);
+ });
+@@ -10,4 +10,4 @@
+-it.each([['a', 1], ['b', 2]])('parses %s', (k, v) => {
++it.each([ ])('parses %s', (k, v) => {
+   expect(v).toBeDefined();
+ });
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0], Language::TypeScript).unwrap();
+        let hits: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "js/added-skip")
+            .collect();
+        assert_eq!(hits.len(), 2, "got findings: {hits:?}");
+        assert!(hits.iter().all(|f| f.severity == Severity::Error));
+        assert!(
+            res.removed_tests.is_empty(),
+            "should not double-report emptied .each as deleted-test: {:?}",
+            res.removed_tests
+        );
+    }
+
+    #[test]
+    fn ignores_each_additions_and_new_empty_each() {
+        let diff = "\
+diff --git a/src/math.test.ts b/src/math.test.ts
+index 1111111..2222222 100644
+--- a/src/math.test.ts
++++ b/src/math.test.ts
+@@ -1,3 +1,3 @@
+-test.each([1, 2])('adds %i', (n) => {
++test.each([1, 2, 3])('adds %i', (n) => {
+   expect(n + 1).toBeGreaterThan(n);
+ });
+@@ -8,2 +8,4 @@
++it.each([])('placeholder %s', (x) => {
++  expect(x).toBeDefined();
++});
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0], Language::TypeScript).unwrap();
+        let hits: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "js/added-skip")
+            .collect();
+        assert!(hits.is_empty(), "got findings: {hits:?}");
     }
 }

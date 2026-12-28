@@ -92,10 +92,38 @@ fn is_assertion_call(callee: &str) -> bool {
     )
 }
 
+fn is_go_ignore_build_tag(text: &str) -> bool {
+    let trimmed = text.trim();
+    if let Some(rest) = trimmed.strip_prefix("//go:build") {
+        if rest.starts_with(char::is_whitespace) {
+            let expr = rest.trim();
+            return expr
+                .split("&&")
+                .map(|part| {
+                    part.trim()
+                        .trim_start_matches('(')
+                        .trim_end_matches(')')
+                        .trim()
+                })
+                .any(|part| part == "ignore");
+        }
+    }
+    if let Some(rest) = trimmed.strip_prefix("// +build") {
+        if rest.starts_with(char::is_whitespace) {
+            return rest
+                .split_whitespace()
+                .flat_map(|term| term.split(','))
+                .any(|tok| tok == "ignore");
+        }
+    }
+    false
+}
+
 fn extract_side_items(
     parser: &mut Parser,
     raw_snippet: &str,
     line_map: &[(usize, bool)],
+    in_test_file: bool,
     tests: &mut Vec<GoItem>,
     skips: &mut Vec<GoItem>,
     asserts: &mut Vec<GoAssert>,
@@ -128,7 +156,25 @@ fn extract_side_items(
         let start_row = node.start_position().row;
         let end_row = node.end_position().row;
         match node.kind() {
-            "interpreted_string_literal" | "raw_string_literal" | "comment" => continue,
+            "interpreted_string_literal" | "raw_string_literal" => continue,
+            "comment" => {
+                if in_test_file {
+                    if let Some(line_no) = touches_changed(start_row, end_row, line_map, row_offset)
+                    {
+                        if let Ok(text) = node.utf8_text(src) {
+                            if is_go_ignore_build_tag(text) {
+                                let norm = normalize_ws(text);
+                                skips.push(GoItem {
+                                    line: line_no,
+                                    evidence: norm.clone(),
+                                    key: norm,
+                                });
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             "function_declaration" => {
                 if let Some(name_node) = node.child_by_field_name("name") {
                     if let Ok(name) = name_node.utf8_text(src) {
@@ -249,6 +295,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             &mut parser,
             &old_src,
             &old_map,
+            in_test_file,
             &mut rem_tests,
             &mut rem_skips,
             &mut rem_asserts,
@@ -257,6 +304,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             &mut parser,
             &new_src,
             &new_map,
+            in_test_file,
             &mut add_tests,
             &mut add_skips,
             &mut add_asserts,
@@ -348,4 +396,67 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         removed_asserts: out_removed_asserts,
         added_asserts: out_added_asserts,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diff::parse_unified_diff;
+
+    #[test]
+    fn flags_go_build_ignore_tags_in_test_files() {
+        let diff = "\
+diff --git a/pkg/foo_test.go b/pkg/foo_test.go
+index 1111111..2222222 100644
+--- a/pkg/foo_test.go
++++ b/pkg/foo_test.go
+@@ -1,3 +1,5 @@
++//go:build ignore
++// +build ignore
+ package pkg
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        let skips: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "go/added-skip")
+            .collect();
+        assert_eq!(skips.len(), 2, "got skips: {skips:?}");
+        assert!(skips.iter().all(|f| f.severity == Severity::Error));
+    }
+
+    #[test]
+    fn ignores_build_tag_in_strings_non_test_files_and_negated_tags() {
+        let diff = "\
+diff --git a/pkg/foo_test.go b/pkg/foo_test.go
+index 1111111..2222222 100644
+--- a/pkg/foo_test.go
++++ b/pkg/foo_test.go
+@@ -1,4 +1,6 @@
++//go:build !ignore
+ package pkg
+ func TestDoc(t *testing.T) {
++    s := \"//go:build ignore\"
++    r := `// +build ignore`
+     _ = s + r
+ }
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        assert!(res.findings.is_empty(), "got findings: {:?}", res.findings);
+
+        let non_test_diff = "\
+diff --git a/pkg/gen.go b/pkg/gen.go
+index 1111111..2222222 100644
+--- a/pkg/gen.go
++++ b/pkg/gen.go
+@@ -1,2 +1,3 @@
++//go:build ignore
+ package pkg
+";
+        let files = parse_unified_diff(non_test_diff);
+        let res = analyze(&files[0]).unwrap();
+        assert!(res.findings.is_empty(), "got findings: {:?}", res.findings);
+    }
 }

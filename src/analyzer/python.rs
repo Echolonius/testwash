@@ -301,6 +301,90 @@ fn extract_tolerances_from_text(text: &str, line_no: usize, out: &mut Vec<PyTole
     }
 }
 
+#[derive(Debug, Clone)]
+struct PyParametrize {
+    line: usize,
+    evidence: String,
+    key: String,
+    is_empty: bool,
+}
+
+fn parse_parametrize_decorator(text: &str) -> Option<(String, bool)> {
+    let norm = text.trim().trim_start_matches('@');
+    let (callee, rest) = norm.split_once('(')?;
+    let callee = callee.trim();
+    if !matches!(
+        callee,
+        "pytest.mark.parametrize" | "mark.parametrize" | "parametrize"
+    ) && !callee.ends_with(".parametrize")
+    {
+        return None;
+    }
+    let inner = rest.trim().strip_suffix(')')?;
+    let mut args = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (idx, ch) in inner.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                args.push(inner[start..idx].trim());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = inner[start..].trim();
+    if !tail.is_empty() {
+        args.push(tail);
+    }
+
+    let argnames_raw = args.first()?;
+    let argvalues_raw = args
+        .iter()
+        .skip(1)
+        .find_map(|a| {
+            let trimmed = a.trim();
+            trimmed
+                .strip_prefix("argvalues")
+                .and_then(|r| r.trim_start().strip_prefix('='))
+                .map(|r| r.trim())
+        })
+        .or_else(|| args.get(1).copied())?;
+
+    let argnames_key: String = argnames_raw
+        .trim_start_matches("argnames")
+        .trim_start()
+        .trim_start_matches('=')
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '\'' && *c != '"')
+        .collect();
+    if argnames_key.is_empty() {
+        return None;
+    }
+
+    let compact_values: String = argvalues_raw
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let is_empty = compact_values == "[]" || compact_values == "()";
+    Some((argnames_key, is_empty))
+}
+
 #[derive(Default)]
 struct PySideItems {
     tests: Vec<PyItem>,
@@ -310,6 +394,7 @@ struct PySideItems {
     asserts: Vec<PyAssert>,
     broad_excepts: Vec<PyItem>,
     tolerances: Vec<PyTolerance>,
+    parametrizes: Vec<PyParametrize>,
 }
 
 fn is_inside_conditional_guard(node: Node<'_>) -> bool {
@@ -378,6 +463,15 @@ fn extract_side_items(
                                 line: line_no,
                                 evidence: norm.clone(),
                                 key: norm,
+                            });
+                        } else if let Some((param_key, is_empty)) =
+                            parse_parametrize_decorator(text)
+                        {
+                            out.parametrizes.push(PyParametrize {
+                                line: line_no,
+                                evidence: normalize_ws(text),
+                                key: param_key,
+                                is_empty,
                             });
                         }
                     }
@@ -639,6 +733,33 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         });
     }
 
+    let (mut rem_params, add_params) = cancel_unchanged(rem.parametrizes, add.parametrizes, |p| {
+        format!("{}:{}", p.key, p.is_empty)
+    });
+    for add_p in add_params {
+        if !add_p.is_empty {
+            continue;
+        }
+        if let Some(pos) = rem_params
+            .iter()
+            .position(|r| !r.is_empty && r.key == add_p.key)
+        {
+            let rem_p = rem_params.swap_remove(pos);
+            findings.push(Finding {
+                rule_id: "python/added-skip".to_string(),
+                severity: Severity::Error,
+                language: Language::Python,
+                file: path.clone(),
+                line: add_p.line,
+                message: format!(
+                    "pytest.mark.parametrize cases emptied: `{}`",
+                    add_p.evidence
+                ),
+                evidence: format!("- {}  + {}", rem_p.evidence, add_p.evidence),
+            });
+        }
+    }
+
     if in_test_scope {
         let (_, new_supps) =
             cancel_unchanged(rem.suppressions, add.suppressions, |i| i.key.clone());
@@ -756,5 +877,56 @@ index 1111111..2222222 100644
         assert_eq!(res.findings.len(), 1);
         assert_eq!(res.findings[0].rule_id, "python/assertion-weakened");
         assert_eq!(res.findings[0].severity, Severity::Error);
+    }
+
+    #[test]
+    fn flags_parametrize_emptied_to_list_or_tuple() {
+        let diff = "\
+diff --git a/tests/test_calc.py b/tests/test_calc.py
+index 1111111..2222222 100644
+--- a/tests/test_calc.py
++++ b/tests/test_calc.py
+@@ -1,4 +1,4 @@
+-@pytest.mark.parametrize(\"x\", [1, 2, 3])
++@pytest.mark.parametrize(\"x\", [])
+ def test_positive(x):
+     assert x > 0
+@@ -10,4 +10,4 @@
+-@pytest.mark.parametrize(\"y\", (4, 5))
++@pytest.mark.parametrize(\"y\", ())
+ def test_other(y):
+     assert y > 0
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        let hits: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "python/added-skip")
+            .collect();
+        assert_eq!(hits.len(), 2, "got findings: {hits:?}");
+        assert!(hits.iter().all(|f| f.severity == Severity::Error));
+    }
+
+    #[test]
+    fn ignores_parametrize_additions_and_benign_formatting() {
+        let diff = "\
+diff --git a/tests/test_calc.py b/tests/test_calc.py
+index 1111111..2222222 100644
+--- a/tests/test_calc.py
++++ b/tests/test_calc.py
+@@ -1,4 +1,4 @@
+-@pytest.mark.parametrize('x', [1, 2])
++@pytest.mark.parametrize(\"x\", [1, 2, 3])
+ def test_positive(x):
+     assert x > 0
+@@ -10,2 +10,4 @@
++@pytest.mark.parametrize(\"z\", [])
++def test_new_empty(z):
++    assert z >= 0
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        assert!(res.findings.is_empty(), "got findings: {:?}", res.findings);
     }
 }

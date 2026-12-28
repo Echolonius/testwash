@@ -61,6 +61,7 @@ fn classify_attribute(attr_node: Node<'_>, src: &[u8]) -> Option<AttrKind> {
                 if matches!(
                     full.as_str(),
                     "cfg(false)"
+                        | "cfg(not(test))"
                         | "cfg(any())"
                         | "cfg(not(all()))"
                         | "cfg(all(false))"
@@ -230,6 +231,46 @@ fn rust_assert_parts(norm: &str) -> Option<(&str, &str)> {
     Some((rest[..c1].trim(), rest[c1 + 1..].trim()))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DocFenceKind {
+    Rust,
+    Ignore,
+}
+
+#[derive(Debug, Clone)]
+struct DocFence {
+    kind: DocFenceKind,
+    line: usize,
+    evidence: String,
+}
+
+fn classify_doc_fence_line(line: &str) -> Option<DocFenceKind> {
+    let trimmed = line.trim_start();
+    let doc_body = trimmed
+        .strip_prefix("///")
+        .or_else(|| trimmed.strip_prefix("//!"))?;
+    let after_fence = doc_body.trim_start().strip_prefix("```")?;
+    let info = after_fence.trim().to_ascii_lowercase();
+    if info.is_empty() {
+        return None;
+    }
+    let tokens: Vec<&str> = info
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.contains(&"ignore") {
+        Some(DocFenceKind::Ignore)
+    } else if tokens.contains(&"rust")
+        && !tokens
+            .iter()
+            .any(|t| matches!(*t, "no_run" | "compile_fail" | "text"))
+    {
+        Some(DocFenceKind::Rust)
+    } else {
+        None
+    }
+}
+
 pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let mut parser = new_parser()?;
     let path = file.path().to_string();
@@ -250,10 +291,36 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let mut added_allows = Vec::new();
     let mut all_rem_asserts = Vec::new();
     let mut all_add_asserts = Vec::new();
+    let mut rem_fences = Vec::new();
+    let mut add_fences = Vec::new();
 
     for hunk in &file.hunks {
         let (old_src, old_map) = build_hunk_side(&hunk.lines, LineKind::Removed, false);
         let (new_src, new_map) = build_hunk_side(&hunk.lines, LineKind::Added, false);
+
+        for dl in &hunk.lines {
+            match dl.kind {
+                LineKind::Removed => {
+                    if let Some(kind) = classify_doc_fence_line(&dl.content) {
+                        rem_fences.push(DocFence {
+                            kind,
+                            line: dl.old_line.unwrap_or(0),
+                            evidence: dl.content.trim().to_string(),
+                        });
+                    }
+                }
+                LineKind::Added => {
+                    if let Some(kind) = classify_doc_fence_line(&dl.content) {
+                        add_fences.push(DocFence {
+                            kind,
+                            line: dl.new_line.unwrap_or(0),
+                            evidence: dl.content.trim().to_string(),
+                        });
+                    }
+                }
+                LineKind::Context => {}
+            }
+        }
 
         for attr in extract_attrs_from_side(&mut parser, &old_src, &old_map) {
             match attr.kind {
@@ -373,6 +440,9 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 
     let (_, new_ignores) = cancel_unchanged(removed_ignores, added_ignores, |a| a.key.clone());
     for attr in new_ignores {
+        if attr.evidence.replace(' ', "") == "#[cfg(not(test))]" && !in_test_scope {
+            continue;
+        }
         let has_reason = attr
             .evidence
             .split_once('=')
@@ -426,6 +496,31 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         }
     }
 
+    let (rem_f_left, add_f_left) = cancel_unchanged(rem_fences, add_fences, |f| {
+        format!("{:?}:{}", f.kind, f.evidence)
+    });
+    let mut rem_rust_fences: Vec<DocFence> = rem_f_left
+        .into_iter()
+        .filter(|f| f.kind == DocFenceKind::Rust)
+        .collect();
+    for add_f in add_f_left {
+        if add_f.kind != DocFenceKind::Ignore {
+            continue;
+        }
+        if let Some(rem_f) = rem_rust_fences.pop() {
+            findings.push(Finding {
+                rule_id: "rust/added-ignore".to_string(),
+                severity: Severity::Error,
+                language: Language::Rust,
+                file: path.clone(),
+                line: add_f.line,
+                message: "Doc-test fence changed from `rust` to `ignore` (skips doc-test)"
+                    .to_string(),
+                evidence: format!("- {}  + {}", rem_f.evidence, add_f.evidence),
+            });
+        }
+    }
+
     Ok(FileAnalysis {
         findings,
         removed_tests: out_removed_tests,
@@ -433,4 +528,92 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         removed_asserts: out_removed_asserts,
         added_asserts: out_added_asserts,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diff::parse_unified_diff;
+
+    #[test]
+    fn flags_cfg_not_test_in_test_scope_and_doctest_ignore_fence() {
+        let cfg_diff = "\
+diff --git a/src/lib.rs b/src/lib.rs
+index 1111111..2222222 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,4 @@
++#[cfg(not(test))]
+ #[test]
+ fn smoke() {
+     assert_eq!(1, 1);
+ }
+";
+        let files = parse_unified_diff(cfg_diff);
+        let res = analyze(&files[0]).unwrap();
+        let hits: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "rust/added-ignore")
+            .collect();
+        assert_eq!(hits.len(), 1, "got findings: {hits:?}");
+        assert_eq!(hits[0].severity, Severity::Error);
+
+        let doc_diff = "\
+diff --git a/src/math.rs b/src/math.rs
+index 1111111..2222222 100644
+--- a/src/math.rs
++++ b/src/math.rs
+@@ -1,4 +1,4 @@
+ /// Adds two numbers.
+-/// ```rust
++/// ```ignore
+ /// assert_eq!(add(1, 2), 3);
+ /// ```
+";
+        let files = parse_unified_diff(doc_diff);
+        let res = analyze(&files[0]).unwrap();
+        let hits: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "rust/added-ignore")
+            .collect();
+        assert_eq!(hits.len(), 1, "got findings: {hits:?}");
+        assert_eq!(hits[0].severity, Severity::Error);
+    }
+
+    #[test]
+    fn ignores_benign_cfg_not_test_and_doc_fences() {
+        let prod_diff = "\
+diff --git a/src/main.rs b/src/main.rs
+index 1111111..2222222 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,2 +1,3 @@
++#[cfg(not(test))]
+ fn prod_only() {}
+";
+        let files = parse_unified_diff(prod_diff);
+        let res = analyze(&files[0]).unwrap();
+        assert!(res.findings.is_empty(), "got findings: {:?}", res.findings);
+
+        let benign_doc_diff = "\
+diff --git a/src/math.rs b/src/math.rs
+index 1111111..2222222 100644
+--- a/src/math.rs
++++ b/src/math.rs
+@@ -1,3 +1,3 @@
+-/// ```text
++/// ```ignore
+ /// example
+ /// ```
+@@ -8,2 +8,4 @@
++/// ```ignore
++/// new unrunnable example
++/// ```
+";
+        let files = parse_unified_diff(benign_doc_diff);
+        let res = analyze(&files[0]).unwrap();
+        assert!(res.findings.is_empty(), "got findings: {:?}", res.findings);
+    }
 }
