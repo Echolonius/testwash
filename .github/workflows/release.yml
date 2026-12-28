@@ -88,24 +88,54 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
           merge-multiple: true
 
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: Cargo.lock
+          format: cyclonedx-json
+          output-file: artifacts/testwash.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: Cargo.lock
+          format: spdx-json
+          output-file: artifacts/testwash.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
       - name: Generate SHA256 checksums
         run: |
           cd artifacts
-          sha256sum testwash-*.tar.gz testwash-*.zip > SHA256SUMS.txt
+          sha256sum testwash-*.tar.gz testwash-*.zip testwash.cdx.json testwash.spdx.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Attest build provenance
+        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: |
             artifacts/testwash-*.tar.gz
             artifacts/testwash-*.zip
+            artifacts/testwash.cdx.json
+            artifacts/testwash.spdx.json
             artifacts/SHA256SUMS.txt
+
+      - name: Attach provenance bundle to release artifacts
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE_PATH" artifacts/multiple.intoto.jsonl
 
       - name: Create GitHub Release
         env:
