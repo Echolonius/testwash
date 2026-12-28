@@ -718,4 +718,51 @@ mod tests {
         assert!(md.contains("3 weakened"));
         assert!(md.contains("1 suppression"));
     }
+
+    #[test]
+    fn render_html_escapes_xss_payloads_and_keeps_strict_csp() {
+        use super::{escape_html, render_html};
+        use crate::model::{Report, Summary};
+
+        let path_payload = r#"tests/<script>alert("p")</script>&'file'.rs"#;
+        let msg_payload = r#"msg </pre><img src=x onerror="alert('m')">&end"#;
+        let ev_payload = r#"</pre><script>alert(&#1)</script>" onclick="bad" 'q'"#;
+        let rule_payload = r#"rule/<script>&"'"#;
+        let report = Report {
+            version: r#"0.1.0"<script>&'"#.to_owned(),
+            summary: Summary {
+                files_scanned: 1,
+                total: 1,
+                errors: 1,
+                warnings: 0,
+                suppressed: 0,
+                baselined: 0,
+            },
+            findings: vec![Finding {
+                rule_id: rule_payload.to_owned(),
+                severity: Severity::Error,
+                language: Language::Rust,
+                file: path_payload.to_owned(),
+                line: 7,
+                message: msg_payload.to_owned(),
+                evidence: ev_payload.to_owned(),
+            }],
+        };
+
+        let html = render_html(&report);
+        assert!(html.contains(
+            r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">"#
+        ));
+        assert!(!html.contains("<script>"));
+        assert!(!html.contains("<img "));
+        assert!(!html.contains(r#"" onclick=""#));
+        assert!(!html.contains("</pre><script>"));
+        assert!(!html.contains("</pre><img"));
+
+        assert!(html.contains(&escape_html(path_payload)));
+        assert!(html.contains(&escape_html(msg_payload)));
+        assert!(html.contains(&escape_html(ev_payload)));
+        assert!(html.contains(&escape_html(rule_payload)));
+        assert!(html.contains(&escape_html(&report.version)));
+    }
 }
