@@ -8,12 +8,12 @@ Security and bypass fixes are published on the latest minor release line:
 
 | Version | Supported |
 | ------- | --------- |
-| `0.16.x` | Yes |
-| `< 0.16` | Upgrade to latest |
+| `0.19.x` | Yes |
+| `< 0.19` | Upgrade to latest |
 
 ## Reporting a Vulnerability
 
-Please report security issues, diff-parser bypasses, or false-negative evasions privately through **GitHub Security Advisories**:
+Please report security issues, diff-parser bypasses, or false-negative evasions privately through [**GitHub Security Advisories**](https://github.com/Echolonius/testwash/security/advisories/new):
 
 1. Open the repository's **Security** tab on GitHub.
 2. Click **Report a vulnerability**.
