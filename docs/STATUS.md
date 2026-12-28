@@ -19,7 +19,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 - **GitHub Releases:** 4 targets (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `windows-x86_64`) + `SHA256SUMS.txt` + Sigstore build provenance attestations
 - **Install scripts:** `scripts/install.sh`, `scripts/install.ps1`
 - **Docker / OCI:** [`Dockerfile`](../Dockerfile) + `.dockerignore` (minimal distroless, non-root)
-- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (synced to `v0.16.4` checksums)
+- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (synced to `v0.17.0` checksums)
 - **npm wrapper:** [`wrappers/npm/`](../wrappers/npm/) (ready to publish to npmjs)
 - **PyPI wrapper:** [`wrappers/pypi/`](../wrappers/pypi/) (ready to publish to PyPI)
 - **Pre-commit & GitHub Action:** `.pre-commit-hooks.yaml`, `action.yml`
@@ -51,4 +51,4 @@ Total real merged OSS PRs audited across sessions: **76+** across 15 major repos
 2. **Code organization & starter presets** — **done** (`src/analyzer/deep.rs` extracted from `src/lib.rs`, 5 validated configs in `examples/configs/`, `diff/harness-modified` rule added).
 3. Address the 2 `copilot-pull-request-reviewer` notes on [`github/awesome-copilot#7544`](https://github.com/github/awesome-copilot/pull/7544).
 4. Submit to `hesreallyhim/awesome-claude-code` on or after **2027-01-09** (via web UI issue form).
-5. Tackle open issues [`#29`](https://github.com/Echolonius/testwash/issues/29) (*dynamic skip registries*) and [`#30`](https://github.com/Echolonius/testwash/issues/30) (*automated npm/PyPI/MCP publishing in `release.yml`* once registry accounts are created).
+5. Track open issue [`#30`](https://github.com/Echolonius/testwash/issues/30) (*automated npm/PyPI/MCP publishing in `release.yml`*, targeted by PR [`#31`](https://github.com/Echolonius/testwash/pull/31), awaiting opt-in `vars.*` gates and registry account setup).

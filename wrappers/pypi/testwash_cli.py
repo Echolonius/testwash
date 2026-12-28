@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import os
 import pathlib
 import platform
@@ -13,7 +14,10 @@ import urllib.request
 import zipfile
 
 REPO = "Echolonius/testwash"
-DEFAULT_VERSION = "0.16.3"
+try:
+    DEFAULT_VERSION = importlib.metadata.version("testwash")
+except importlib.metadata.PackageNotFoundError:
+    DEFAULT_VERSION = "0.17.0"
 
 
 def resolve_asset() -> tuple[str, str]:
