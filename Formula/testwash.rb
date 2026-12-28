@@ -7,18 +7,18 @@ class Testwash < Formula
   on_macos do
     on_arm do
       url "https://github.com/Echolonius/testwash/releases/download/v0.18.0/testwash-macos-arm64.tar.gz"
-      sha256 "4a319c00bf61c392f64c0f361d25cd463f637a57f0b882708942c6311b101b54"
+      sha256 "65ecf8fba5c2822dcf9125ab767c56043785457333b9d171e5e3883b19840a7f"
     end
   end
 
   on_linux do
     on_intel do
       url "https://github.com/Echolonius/testwash/releases/download/v0.18.0/testwash-linux-x86_64.tar.gz"
-      sha256 "95d736719275fb74ec9f4d94f6944e932eafea46ca06b13adb486ee62ee8daa2"
+      sha256 "15ddad0b61abd47d73f54927f1ef667f4a47a226b04caccd3e89b9a130823fa8"
     end
     on_arm do
       url "https://github.com/Echolonius/testwash/releases/download/v0.18.0/testwash-linux-aarch64.tar.gz"
-      sha256 "852aadd719db12b1791f51b89daf617fced3f87364d10583dc1b4f35e8e1f791"
+      sha256 "cf35f7db3733ccb58ce24eff94c99b36ecccbed6ddf8f1dc555be64e07d62fe7"
     end
   end
 
