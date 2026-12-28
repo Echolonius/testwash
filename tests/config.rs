@@ -593,3 +593,37 @@ index 1111111..2222222 100644
         .stdout(predicate::str::contains("custom/django-skip"))
         .stdout(predicate::str::contains("Custom Django skip helper added"));
 }
+
+#[test]
+fn release_versions_stay_in_sync() {
+    let cargo_ver = env!("CARGO_PKG_VERSION");
+
+    let server_json: serde_json::Value =
+        serde_json::from_str(include_str!("../server.json")).unwrap();
+    assert_eq!(server_json["version"].as_str(), Some(cargo_ver));
+    for pkg in server_json["packages"].as_array().unwrap() {
+        assert_eq!(pkg["version"].as_str(), Some(cargo_ver));
+    }
+
+    let npm_pkg: serde_json::Value =
+        serde_json::from_str(include_str!("../wrappers/npm/package.json")).unwrap();
+    assert_eq!(npm_pkg["version"].as_str(), Some(cargo_ver));
+
+    let pyproject = include_str!("../wrappers/pypi/pyproject.toml");
+    assert!(
+        pyproject.contains(&format!("version = \"{cargo_ver}\"")),
+        "wrappers/pypi/pyproject.toml version must match {cargo_ver}"
+    );
+
+    let pypi_cli = include_str!("../wrappers/pypi/testwash_cli.py");
+    assert!(
+        pypi_cli.contains(&format!("DEFAULT_VERSION = \"{cargo_ver}\"")),
+        "wrappers/pypi/testwash_cli.py fallback DEFAULT_VERSION must match {cargo_ver}"
+    );
+
+    let formula = include_str!("../Formula/testwash.rb");
+    assert!(
+        formula.contains(&format!("version \"{cargo_ver}\"")),
+        "Formula/testwash.rb version must match {cargo_ver}"
+    );
+}

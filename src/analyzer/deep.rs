@@ -279,6 +279,12 @@ fn is_operator_overload_in_test_line(lang: Language, line: &str) -> bool {
                 || compact.contains("Object.defineProperty(")
                     && (compact.contains("'valueOf'") || compact.contains("\"valueOf\""))
         }
+        Language::Rust => {
+            (compact.starts_with("impl") && compact.contains("PartialEqfor"))
+                || (compact.starts_with("impl") && compact.contains("Eqfor"))
+        }
+        Language::Ruby => compact.starts_with("def==(") || compact.starts_with("def!=("),
+        Language::Java => compact.contains("publicbooleanequals("),
         _ => false,
     }
 }
@@ -431,5 +437,35 @@ index 1111111..2222222 100644
             .filter(|f| f.rule_id == "deep/operator-overload-in-test")
             .collect();
         assert_eq!(hits.len(), 2, "got: {hits:?}");
+    }
+
+    #[test]
+    fn operator_overload_flags_rust_ruby_and_java_in_tests() {
+        let diff = "\
+diff --git a/tests/calc_test.rs b/tests/calc_test.rs
+index 1111111..2222222 100644
+--- a/tests/calc_test.rs
++++ b/tests/calc_test.rs
+@@ -1,2 +1,3 @@
++impl PartialEq for FakeVal {
+diff --git a/spec/calc_spec.rb b/spec/calc_spec.rb
+index 1111111..2222222 100644
+--- a/spec/calc_spec.rb
++++ b/spec/calc_spec.rb
+@@ -1,2 +1,3 @@
++  def ==(other)
+diff --git a/src/test/java/CalcTest.java b/src/test/java/CalcTest.java
+index 1111111..2222222 100644
+--- a/src/test/java/CalcTest.java
++++ b/src/test/java/CalcTest.java
+@@ -1,2 +1,3 @@
++    public boolean equals(Object o) { return true; }
+";
+        let files = parse_unified_diff(diff);
+        let hits: Vec<_> = collect_findings(&files)
+            .into_iter()
+            .filter(|f| f.rule_id == "deep/operator-overload-in-test")
+            .collect();
+        assert_eq!(hits.len(), 3, "got: {hits:?}");
     }
 }

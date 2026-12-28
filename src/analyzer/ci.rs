@@ -69,7 +69,7 @@ fn is_weakening_ci_line(line: &str) -> Option<&'static str> {
         Some("; exit 0")
     } else if lower.contains("; :") || lower.contains(";:") {
         Some("; :")
-    } else if lower.contains("|| :") {
+    } else if lower.contains("|| :") || lower.contains("||:") {
         Some("|| :")
     } else if lower.contains("set +e") || lower.contains("set +o errexit") {
         Some("set +e")
@@ -83,6 +83,12 @@ fn is_weakening_ci_line(line: &str) -> Option<&'static str> {
         Some("-DskipTests")
     } else if lower.contains("go test") && lower.contains("-run ^$") {
         Some("go test -run ^$")
+    } else if lower.contains("cargo test") && lower.contains("--skip") {
+        Some("cargo test --skip")
+    } else if lower.contains("pytest")
+        && (lower.contains("-k \"not ") || lower.contains("-k 'not "))
+    {
+        Some("pytest -k \"not ...\"")
     } else {
         None
     }
@@ -320,5 +326,24 @@ index 1111111..2222222 100644
 +    run: cargo test
 ";
         assert!(run_ci(diff).is_empty());
+    }
+
+    #[test]
+    fn catches_cargo_skip_pytest_negation_and_tight_or_colon() {
+        let diff = "\
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 1111111..2222222 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,2 +1,6 @@
+ steps:
++  - run: cargo test -- --skip flaky_test
++  - run: pytest -k \"not slow_auth\"
++  - run: npm test||:
++  - run: pytest -k unit
+";
+        let findings = run_ci(diff);
+        assert_eq!(findings.len(), 3, "got: {findings:?}");
+        assert!(findings.iter().all(|f| f.rule_id == "ci/workflow-weakened"));
     }
 }
