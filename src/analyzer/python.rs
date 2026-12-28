@@ -174,6 +174,25 @@ struct PyTolerance {
     norm: String,
 }
 
+fn is_predicate_helper_assert(evidence: &str) -> bool {
+    let Some(rest) = evidence.trim().strip_prefix("assert ") else {
+        return false;
+    };
+    let expr = rest.split(',').next().unwrap_or(rest).trim();
+    let expr = expr.strip_prefix("not ").unwrap_or(expr).trim();
+    let Some((func, args)) = expr.split_once('(') else {
+        return false;
+    };
+    if !args.ends_with(')') || args.trim_end_matches(')').trim().is_empty() {
+        return false;
+    }
+    let name = func.trim().rsplit('.').next().unwrap_or(func.trim());
+    let name = name.strip_prefix('_').unwrap_or(name);
+    (name.starts_with("is_") || name.starts_with("has_") || name.starts_with("can_"))
+        && name.len() > 3
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 fn is_broad_except_clause(node: Node<'_>, src: &[u8]) -> bool {
     let Ok(text) = node.utf8_text(src) else {
         return false;
@@ -508,16 +527,30 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             }
         }
         if let Some(weak) = weak_added.pop() {
+            let is_pred_refactor = is_predicate_helper_assert(&weak.evidence);
+            let severity = if is_pred_refactor {
+                Severity::Warning
+            } else {
+                Severity::Error
+            };
+            let message = if is_pred_refactor {
+                format!(
+                    "Assertion changed from `{}` to predicate helper `{}` (verify equivalence)",
+                    rem.evidence, weak.evidence
+                )
+            } else {
+                format!(
+                    "Assertion weakened from `{}` to `{}`",
+                    rem.evidence, weak.evidence
+                )
+            };
             findings.push(Finding {
                 rule_id: "python/assertion-weakened".to_string(),
-                severity: Severity::Error,
+                severity,
                 language: Language::Python,
                 file: path.clone(),
                 line: weak.line,
-                message: format!(
-                    "Assertion weakened from `{}` to `{}`",
-                    rem.evidence, weak.evidence
-                ),
+                message,
                 evidence: format!("- {}  + {}", rem.evidence, weak.evidence),
             });
         } else if in_test_file {
@@ -644,4 +677,45 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         removed_asserts: out_removed_asserts,
         added_asserts: out_added_asserts,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diff::parse_unified_diff;
+
+    #[test]
+    fn predicate_helper_refactor_is_warning_while_real_weakening_is_error() {
+        let refactor_diff = "\
+diff --git a/tests/test_models.py b/tests/test_models.py
+index 1111111..2222222 100644
+--- a/tests/test_models.py
++++ b/tests/test_models.py
+@@ -1,3 +1,3 @@
+ def test_model():
+-    assert is_old_flag('a') is False
++    assert not _is_new_flag(model_name)
+";
+        let files = parse_unified_diff(refactor_diff);
+        let res = analyze(&files[0]).unwrap();
+        assert_eq!(res.findings.len(), 1);
+        assert_eq!(res.findings[0].rule_id, "python/assertion-weakened");
+        assert_eq!(res.findings[0].severity, Severity::Warning);
+
+        let weak_diff = "\
+diff --git a/tests/test_models.py b/tests/test_models.py
+index 1111111..2222222 100644
+--- a/tests/test_models.py
++++ b/tests/test_models.py
+@@ -1,3 +1,3 @@
+ def test_model():
+-    assert value == 42
++    assert bool(value)
+";
+        let files = parse_unified_diff(weak_diff);
+        let res = analyze(&files[0]).unwrap();
+        assert_eq!(res.findings.len(), 1);
+        assert_eq!(res.findings[0].rule_id, "python/assertion-weakened");
+        assert_eq!(res.findings[0].severity, Severity::Error);
+    }
 }
