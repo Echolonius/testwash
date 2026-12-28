@@ -14,6 +14,21 @@ pub enum OutputFormat {
     Hook,
 }
 
+/// Redact raw source snippets from every finding in place for secret-sensitive CI logs
+/// and reports. Replaces `evidence` with `"[redacted]"` and `message` with the rule's
+/// static `short_description` (or a generic placeholder for custom rules), while keeping
+/// `rule_id`, `severity`, `language`, `file`, `line`, and summary counts intact.
+pub fn redact_evidence(report: &mut Report) {
+    for f in &mut report.findings {
+        f.evidence = "[redacted]".to_string();
+        f.message = RULES
+            .iter()
+            .find(|r| r.id == f.rule_id)
+            .map(|r| r.short_description.to_string())
+            .unwrap_or_else(|| format!("Rule `{}` matched (details redacted)", f.rule_id));
+    }
+}
+
 pub fn render(report: &Report, format: OutputFormat) -> Result<String> {
     match format {
         OutputFormat::Text => Ok(render_text(report)),
@@ -848,5 +863,72 @@ mod tests {
         assert!(html.contains(&escape_html(ev_payload)));
         assert!(html.contains(&escape_html(rule_payload)));
         assert!(html.contains(&escape_html(&report.version)));
+    }
+
+    #[test]
+    fn redact_evidence_removes_snippets_from_evidence_and_message_across_formats() {
+        use super::{redact_evidence, render, render_hook_for, HookTarget, OutputFormat};
+        use crate::model::{Report, Summary};
+
+        let secret = "FAKE_SECRET_TOKEN_XYZ_987";
+        let mut report = Report {
+            version: "0.19.0".to_owned(),
+            summary: Summary {
+                files_scanned: 1,
+                total: 2,
+                errors: 2,
+                warnings: 0,
+                suppressed: 0,
+                baselined: 0,
+            },
+            findings: vec![
+                Finding {
+                    rule_id: "python/added-suppression".to_owned(),
+                    severity: Severity::Error,
+                    language: Language::Python,
+                    file: "tests/test_auth.py".to_owned(),
+                    line: 12,
+                    message: format!("Added suppression comment `# noqa # {secret}`"),
+                    evidence: format!("# noqa # {secret}"),
+                },
+                Finding {
+                    rule_id: "custom/no-secret-helper".to_owned(),
+                    severity: Severity::Error,
+                    language: Language::Rust,
+                    file: "tests/auth.rs".to_owned(),
+                    line: 5,
+                    message: format!("Matched custom rule on {secret}"),
+                    evidence: format!("let token = \"{secret}\";"),
+                },
+            ],
+        };
+
+        redact_evidence(&mut report);
+
+        assert_eq!(report.findings[0].evidence, "[redacted]");
+        assert_eq!(report.findings[1].evidence, "[redacted]");
+        assert!(!report.findings[0].message.contains(secret));
+        assert!(!report.findings[1].message.contains(secret));
+        assert_eq!(report.findings[0].rule_id, "python/added-suppression");
+        assert_eq!(report.findings[0].file, "tests/test_auth.py");
+        assert_eq!(report.findings[0].line, 12);
+        assert_eq!(report.summary.total, 2);
+        assert_eq!(report.summary.errors, 2);
+
+        for fmt in [
+            OutputFormat::Text,
+            OutputFormat::Json,
+            OutputFormat::Sarif,
+            OutputFormat::Html,
+            OutputFormat::Markdown,
+            OutputFormat::Hook,
+        ] {
+            let rendered = render(&report, fmt).unwrap();
+            assert!(!rendered.contains(secret), "secret leaked in {fmt:?}");
+        }
+
+        let hook_claude = render_hook_for(&report, true, HookTarget::ClaudeCode).unwrap();
+        assert!(!hook_claude.stderr.contains(secret));
+        assert!(!hook_claude.stdout.contains(secret));
     }
 }

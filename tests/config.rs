@@ -627,3 +627,55 @@ fn release_versions_stay_in_sync() {
         "Formula/testwash.rb version must match {cargo_ver}"
     );
 }
+
+#[test]
+fn cli_no_evidence_redacts_json_sarif_and_text_outputs() {
+    let secret = "SENSITIVE_INTERNAL_REASON_991";
+    let diff = format!(
+        "diff --git a/tests/test_auth.py b/tests/test_auth.py\n\
+index 1111111..2222222 100644\n\
+--- a/tests/test_auth.py\n\
++++ b/tests/test_auth.py\n\
+@@ -1,3 +1,4 @@\n\
++# noqa: F401 {secret}\n\
+ def test_login():\n\
+     assert True\n"
+    );
+
+    let json_out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--no-evidence", "--format", "json"])
+        .write_stdin(diff.as_str())
+        .output()
+        .unwrap();
+    assert_eq!(json_out.status.code(), Some(1));
+    let json_stdout = String::from_utf8(json_out.stdout).unwrap();
+    assert!(!json_stdout.contains(secret));
+    let parsed: serde_json::Value = serde_json::from_str(&json_stdout).unwrap();
+    let findings = parsed["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["evidence"].as_str(), Some("[redacted]"));
+    assert_eq!(
+        findings[0]["rule_id"].as_str(),
+        Some("python/added-suppression")
+    );
+
+    let sarif_out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--no-evidence", "--format", "sarif"])
+        .write_stdin(diff.as_str())
+        .output()
+        .unwrap();
+    let sarif_stdout = String::from_utf8(sarif_out.stdout).unwrap();
+    assert!(!sarif_stdout.contains(secret));
+
+    let text_out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--no-evidence", "--format", "text"])
+        .write_stdin(diff.as_str())
+        .output()
+        .unwrap();
+    let text_stdout = String::from_utf8(text_out.stdout).unwrap();
+    assert!(!text_stdout.contains(secret));
+    assert!(text_stdout.contains("[redacted]"));
+}

@@ -11,7 +11,7 @@ use testwash::config::{
     is_valid_rule_selector, Config, FailOn, Profile, RuleMode, DEFAULT_CONFIG_TEMPLATE,
 };
 use testwash::demo::DEMO_DIFF;
-use testwash::output::{render, render_hook_for, HookTarget, OutputFormat};
+use testwash::output::{redact_evidence, render, render_hook_for, HookTarget, OutputFormat};
 use testwash::receipt::VerificationReceipt;
 use testwash::rules::RULES;
 
@@ -139,6 +139,10 @@ struct Cli {
     /// Write output atomically to a file instead of stdout
     #[arg(long, short = 'o', value_name = "PATH")]
     output: Option<PathBuf>,
+
+    /// Redact raw code evidence and snippet-bearing messages across all output formats
+    #[arg(long)]
+    no_evidence: bool,
 
     /// Write a deterministic JSON verification receipt atomically to a file
     #[arg(long, value_name = "PATH")]
@@ -615,7 +619,7 @@ fn run() -> Result<u8> {
         None => None,
     };
 
-    let report = analyze_diff_with_config_and_baseline(&diff_text, &cfg, baseline.as_ref())?;
+    let mut report = analyze_diff_with_config_and_baseline(&diff_text, &cfg, baseline.as_ref())?;
     if let Some(t0) = started {
         let ms = t0.elapsed().as_millis();
         eprintln!(
@@ -632,6 +636,9 @@ fn run() -> Result<u8> {
         let receipt = VerificationReceipt::from_run(&cfg, &diff_text, &report, failed)?;
         let receipt_json = receipt.to_json_pretty()?;
         write_atomic(receipt_path, &receipt_json)?;
+    }
+    if cli.no_evidence {
+        redact_evidence(&mut report);
     }
     if matches!(cli.format, FormatArg::Hook) {
         let h = render_hook_for(&report, failed, cli.hook_target.into())?;
