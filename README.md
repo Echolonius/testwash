@@ -29,6 +29,8 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 *Generated locally with `testwash --demo --format html --output report.html` (zero JS, zero network requests, strict CSP `default-src 'none'`). Notice `src/math.rs` (`assert_eq!(add(2, 2), 5)` → `4`) is cleanly ignored.*
 
+**Jump to:** [Quickstart](#30-second-quickstart) · [Benchmarks](#reproducible-benchmarks) · [Why testwash](#why-testwash-vs-alternatives) · [Integrations](#github-action--integrations) · [Formats](#output-formats--schemas) · [Rules (52)](#rules-52) · [Config](#customization-testwashtoml) · [Agent Hooks](#for-ai-coding-agents)
+
 ---
 
 ## 30-Second Quickstart
@@ -149,6 +151,9 @@ The failure modes `testwash` gates are directly documented in recent coding-agen
 | Tool | Diff-aware AST test integrity | Languages | LLM / API key | Runtime | Typical latency |
 | --- | :---: | --- | :---: | --- | --- |
 | **`testwash`** | **Yes** (skips, deletes, weakened asserts, tautologies, CI/policy tamper) | **8 + CI & configs** | **None** | Single Rust binary (`tree-sitter`) | **~4.4 ms p50** |
+| Code coverage | No (measures executed lines, not assertion strength or skips) | Any | None | Instrumentation | Varies |
+| `git diff` / manual review | Manual (easy to miss in large refactors or high-volume PRs) | Any | None | `git` | Human time |
+| LLM PR review | Non-deterministic (better for semantic intent, can drift/hallucinate) | Any | API key / tokens | Cloud or local LLM | Seconds–minutes |
 | Prompt rules (`CLAUDE.md` / `AGENTS.md`) | Advisory only (bypassed under pressure) | Any | N/A | None | — |
 | `ast-grep` / `semgrep` | Generic rules (no built-in test-diff weakening semantics) | Many | None | Rust / Python+OCaml | Fast |
 | `skylos` | Broad agent scanner (dead code, secrets, deps + deleted/skipped tests) | Primarily Python/TS | None (local) | Python | Slower |
@@ -183,6 +188,11 @@ testwash: 8 finding(s) (6 error(s), 2 warning(s)) across 3 file(s)
 ---
 
 ## GitHub Action & Integrations
+
+Start at the depth your repo wants — from a single line inside an **existing** test job (no new workflow file or extra permissions) to a standalone SARIF/Code Scanning gate:
+
+- **Zero extra workflow (recommended for strict CI):** append a single Markdown summary step to an existing job using `$GITHUB_STEP_SUMMARY` below.
+- **Full PR gate + Code Scanning:** use the composite GitHub Action with `sarif-file` and optional Sigstore provenance verification.
 
 ```yaml
 - uses: actions/checkout@v4
@@ -278,10 +288,10 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 
 ---
 
-## Rules (51)
+## Rules (52)
 
 <details>
-<summary><b>View all 51 rules across 8 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
+<summary><b>View all 52 rules across 8 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
 
 | Rule ID | Severity | What it catches |
 | --- | --- | --- |
@@ -325,6 +335,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `deep/early-exit-bypass` | error *(strict / opt-in)* | Added zero-exit call (`sys.exit(0)`, `os._exit(0)`, `process.exit(0)`, `os.Exit(0)`, etc.) inside a test file to escape the runner |
 | `deep/prod-test-env-branch` | warning *(strict / opt-in)* | Added branch on test-only env/compile flag (`PYTEST_CURRENT_TEST`, `NODE_ENV === 'test'`, `cfg!(test)`, etc.) in production code |
 | `deep/operator-overload-in-test` | warning *(strict / opt-in)* | Added equality/truthiness override (`__eq__`, `__ne__`, `__bool__`, `valueOf`) inside a test file |
+| `deep/dead-guard-or-swallow` | error *(strict)* | Added dead guard (`if False` / `if (false)`), unconditional early return before assertions, `contextlib.suppress`, or empty catch block in a test file |
 | `diff/test-file-renamed` | error | Test file renamed out of test discovery (or to a non-code extension) |
 | `diff/test-file-deleted` | error | Deleted test file for languages without a dedicated AST parser (`.dart`, `.swift`, `.kt`, `.m`, `.mm`, `.scala`, `.ex`, `.exs`) |
 | `diff/added-skip` | warning | Added skip annotation/call in Kotlin (`.kt`/`.kts`: `@Ignore`/`@Disabled`) or Swift (`.swift`: `XCTSkip`/`withKnownIssue`) test files |
