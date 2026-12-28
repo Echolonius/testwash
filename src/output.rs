@@ -655,6 +655,90 @@ mod tests {
     use crate::model::{Finding, Language, Severity};
 
     #[test]
+    fn text_clean_report_includes_scanned_file_count() {
+        use crate::model::{Report, Summary};
+
+        let report = Report {
+            version: "0.18.0".into(),
+            summary: Summary::from_findings(&[], 3),
+            findings: vec![],
+        };
+        assert_eq!(
+            render(&report, OutputFormat::Text).expect("render clean report"),
+            "testwash: clean (0 findings across 3 file(s))\n"
+        );
+    }
+
+    #[test]
+    fn text_mixed_report_includes_levels_and_exact_totals() {
+        use crate::model::{Report, Summary};
+
+        let findings = vec![
+            Finding {
+                rule_id: "demo/error".into(),
+                severity: Severity::Error,
+                language: Language::Rust,
+                file: "tests/first.rs".into(),
+                line: 4,
+                message: "first message".into(),
+                evidence: "first evidence".into(),
+            },
+            Finding {
+                rule_id: "demo/warning".into(),
+                severity: Severity::Warning,
+                language: Language::Rust,
+                file: "tests/second.rs".into(),
+                line: 8,
+                message: "second message".into(),
+                evidence: "second evidence".into(),
+            },
+        ];
+        let report = Report {
+            version: "0.18.0".into(),
+            summary: Summary::from_findings(&findings, 3),
+            findings,
+        };
+        assert_eq!(
+            render(&report, OutputFormat::Text).expect("render mixed report"),
+            concat!(
+                "ERROR [demo/error] tests/first.rs:4: first message\n",
+                "  first evidence\n",
+                "WARN  [demo/warning] tests/second.rs:8: second message\n",
+                "  second evidence\n",
+                "\ntestwash: 2 finding(s) (1 error(s), 1 warning(s)) across 3 file(s)\n"
+            )
+        );
+    }
+
+    #[test]
+    fn text_report_preserves_unicode_path_message_and_evidence() {
+        use crate::model::{Report, Summary};
+
+        let findings = vec![Finding {
+            rule_id: "demo/notice".into(),
+            severity: Severity::Warning,
+            language: Language::Rust,
+            file: "tests/日本語/café.rs".into(),
+            line: 12,
+            message: "Vérification réussie — テスト".into(),
+            evidence: "résultat ✅".into(),
+        }];
+        let report = Report {
+            version: "0.18.0".into(),
+            summary: Summary::from_findings(&findings, 1),
+            findings,
+        };
+        assert_eq!(
+            render(&report, OutputFormat::Text).expect("render Unicode report"),
+            concat!(
+                "WARN  [demo/notice] tests/日本語/café.rs:12: Vérification réussie — テスト\n",
+                "  résultat ✅\n",
+                "\ntestwash: 1 finding(s) (0 error(s), 1 warning(s)) across 1 file(s)\n"
+            )
+        );
+    }
+
+    #[test]
     fn outcome_buckets_group_all_categories_deterministically() {
         assert_eq!(outcome_bucket("rust/deleted-test"), "deleted");
         assert_eq!(outcome_bucket("diff/test-file-renamed"), "deleted");
