@@ -45,3 +45,34 @@ index 1111111..2222222 100644
 +    assert_eq!(add(2, 2), 4);
  }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::DEMO_DIFF;
+    use crate::analyze_diff;
+    use crate::output::{render, OutputFormat};
+
+    #[test]
+    fn demo_diff_produces_valid_outputs_across_formats() {
+        let report = analyze_diff(DEMO_DIFF).expect("analyze demo diff");
+        assert!(
+            !report.findings.is_empty(),
+            "demo diff must showcase at least one finding"
+        );
+
+        let text = render(&report, OutputFormat::Text).expect("text render");
+        assert!(!text.trim().is_empty());
+
+        let json_str = render(&report, OutputFormat::Json).expect("json render");
+        let parsed: serde_json::Value = serde_json::from_str(&json_str).expect("valid json");
+        let arr = parsed["findings"].as_array().expect("findings array");
+        assert_eq!(arr.len(), report.findings.len());
+
+        let md = render(&report, OutputFormat::Markdown).expect("markdown render");
+        assert!(md.contains('|'), "markdown output should include a table");
+
+        let hook = render(&report, OutputFormat::Hook).expect("hook render");
+        assert!(!hook.trim().is_empty());
+        assert_eq!(hook.lines().count(), 1, "hook output must stay single-line");
+    }
+}

@@ -321,3 +321,59 @@ pub const RULES: &[RuleMeta] = &[
         default_severity: Severity::Warning,
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::RULES;
+    use std::collections::HashSet;
+
+    #[test]
+    fn rule_registry_invariants_hold() {
+        let valid_prefixes = [
+            "rust", "python", "js", "go", "java", "csharp", "ruby", "php", "ci", "deep", "diff",
+            "agent",
+        ];
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+
+        assert!(!RULES.is_empty(), "RULES must not be empty");
+        for rule in RULES {
+            assert!(!rule.id.trim().is_empty(), "rule id must not be empty");
+            assert!(
+                ids.insert(rule.id),
+                "duplicate rule id detected: {}",
+                rule.id
+            );
+            assert!(
+                !rule.name.trim().is_empty(),
+                "rule name must not be empty for {}",
+                rule.id
+            );
+            assert!(
+                names.insert(rule.name),
+                "duplicate rule name detected: {}",
+                rule.name
+            );
+            assert!(
+                !rule.short_description.trim().is_empty(),
+                "short_description must not be empty for {}",
+                rule.id
+            );
+
+            let (prefix, suffix) = rule
+                .id
+                .split_once('/')
+                .unwrap_or_else(|| panic!("rule id must contain '/': {}", rule.id));
+            assert!(
+                valid_prefixes.contains(&prefix),
+                "unexpected rule prefix '{prefix}' in {}",
+                rule.id
+            );
+            assert!(
+                !suffix.is_empty() && !suffix.contains('/'),
+                "invalid rule suffix '{suffix}' in {}",
+                rule.id
+            );
+        }
+    }
+}
