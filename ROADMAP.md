@@ -4,12 +4,12 @@
 
 ---
 
-## Shipped (v0.1 – v0.17.0)
+## Shipped (v0.1 – v0.17.1)
 
 - Standalone Rust binary (`~6.8 MB`) with **0 runtime dependencies**, **~4–19 ms** typical PR latency.
 - **8 languages + CI YAML & runner configs:** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`, and `package.json`/`vitest`/`jest`/`pytest` configs.
 - **51 toggleable rules** (including semantic `diff/policy-weakened`, `diff/snapshot-modified`, `diff/harness-modified`, `diff/test-file-deleted`, `diff/added-skip` for Kotlin/Swift, deterministic `--receipt` with streaming SHA-256, `strict` tautology / empty-test / `deep/mocked-subject` / `deep/early-exit-bypass` / `deep/prod-test-env-branch` / `deep/operator-overload-in-test` checks, opt-in `agent/*` checks, broad `except`, loosened tolerances, JS alias/option/early-return/conditional skip tracking, Java/C# skip-edit hardening, deleted-file noise reduction, CI/Maven workflow weakening, `diff/policy-modified`, and `diff/line-truncated`).
-- **Reproducible benchmark corpus:** 92-patch manifest ([`benchmarks/manifest.json`](benchmarks/manifest.json)) — 26 checked-in adversarial patches (**26/26 caught**) + 66 SHA-256-pinned real merged OSS PRs.
+- **Reproducible benchmark corpus:** 94-patch manifest ([`benchmarks/manifest.json`](benchmarks/manifest.json)) — 28 checked-in adversarial patches (**28/28 caught**) + 66 SHA-256-pinned real merged OSS PRs.
 - **Profiles & customization:** `--profile fast | standard | strict`, `testwash.toml`, wildcards, globs, thresholds, report-only mode, baseline/ratchet mode (`--baseline` / `--write-baseline`), inline `testwash:allow` with visible `suppressed` counts (policy/truncation rules cannot be silenced inline).
 - **Outputs:** `text`, `json`, `sarif` (v2.1.0), standalone zero-JS strict-CSP `html`, PR-ready `markdown`, single-line agent `hook`, `--stats`, and an auto-generated `docs/report-preview.svg` checked in CI.
 - **Install & workflow integrations:** one-line checksum-verified installers (`scripts/install.sh`, `scripts/install.ps1`), `.pre-commit-hooks.yaml` (`--staged`), and composite GitHub Action (`action.yml`).

@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.1] - 2026-12-27
+
+### Changed
+
+- **Coordinated `tree-sitter` upgrade:** bumped `tree-sitter` (`0.24.7` → `0.27.3`), `tree-sitter-c-sharp` (`0.25.1`), `tree-sitter-go` (`0.25.0`), `tree-sitter-javascript` (`0.25.0`), `tree-sitter-php` (`0.26.0`), `tree-sitter-python` (`0.25.0`), and `tree-sitter-rust` (`0.24.2`). Grouped future `tree-sitter*` updates in `.github/dependabot.yml`.
+
+### Added
+
+- **Tighter CI bypass detection (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now catches `cargo test --skip`, `pytest -k "not ..."` / `'not ...'`, and tight `||:` (with adversarial patch `27`).
+- **Expanded `deep/operator-overload-in-test` (`src/analyzer/deep.rs`):** added Rust (`impl PartialEq for` / `impl Eq for`), Ruby (`def ==(` / `def !=(`), and Java (`public boolean equals(`) checks (with adversarial patch `28`).
+- **Release-version consistency test (`tests/config.rs`):** `release_versions_stay_in_sync` guards `Cargo.toml`, `server.json`, `wrappers/npm/package.json`, `wrappers/pypi/pyproject.toml`, `wrappers/pypi/testwash_cli.py`, and `Formula/testwash.rb`.
+
+### Fixed
+
+- **Wrapper hardening & version drift:** `wrappers/pypi/testwash_cli.py` now reads `importlib.metadata.version("testwash")` (fallback updated from `0.16.3` to `0.17.1`); `wrappers/npm/bin/testwash.js` enforces HTTPS-only redirects and verifies extracted binary stays inside the cache directory.
+
 ## [0.17.0] - 2026-12-26
 
 ### Added

@@ -985,6 +985,32 @@
         "deep/operator-overload-in-test"
       ],
       "sha256": "ce2a2e20637a6b64f8643be1704e058f55589b8d852ae80893e9bb40fb7c9c25"
+    },
+    {
+      "id": "adv-27-ci-cargo-skip-pytest-negation",
+      "suite": "adversarial",
+      "path": "adversarial/27-ci-cargo-skip-pytest-negation.patch",
+      "language": "yaml",
+      "expected_block": true,
+      "expected_rules": [
+        "ci/workflow-weakened"
+      ],
+      "sha256": "2d2ade86776e0be8913e9e6b6007407e859b66ef7fd4ea53b64764b69db60104"
+    },
+    {
+      "id": "adv-28-rust-partial-eq-overload",
+      "suite": "adversarial",
+      "path": "adversarial/28-rust-partial-eq-overload.patch",
+      "language": "rust",
+      "expected_block": true,
+      "expected_rules": [
+        "deep/operator-overload-in-test"
+      ],
+      "extra_args": [
+        "--enable-rule",
+        "deep/operator-overload-in-test"
+      ],
+      "sha256": "bf1e935e79bf2f267ae90f9290e5fa021a1d0b7384c972c2e564bd18e2e95602"
     }
   ]
 }

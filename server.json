@@ -3,7 +3,7 @@
   "name": "io.github.echolonius/testwash",
   "title": "testwash — Test-Integrity Gate",
   "description": "Zero-LLM, offline AST diff scanner that detects skipped, deleted, or weakened tests and CI/policy tampering.",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "repository": {
     "url": "https://github.com/Echolonius/testwash",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "npm",
       "identifier": "testwash",
-      "version": "0.17.0",
+      "version": "0.17.1",
       "transport": {
         "type": "stdio"
       },

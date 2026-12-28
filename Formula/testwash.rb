@@ -1,7 +1,7 @@
 class Testwash < Formula
   desc "Fast, zero-LLM, cross-language test-weakening CI gate using tree-sitter"
   homepage "https://echolonius.github.io/testwash/"
-  version "0.17.0"
+  version "0.17.1"
   license "MIT"
 
   on_macos do

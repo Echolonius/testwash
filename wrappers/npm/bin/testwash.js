@@ -24,12 +24,22 @@ function resolveAsset() {
 
 function fetchBuffer(url, redirects = 0) {
   if (redirects > 5) return Promise.reject(new Error("Too many redirects"));
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return Promise.reject(new Error(`Invalid download URL: ${url}`));
+  }
+  if (parsed.protocol !== "https:") {
+    return Promise.reject(new Error(`Refusing non-HTTPS URL: ${url}`));
+  }
   return new Promise((resolve, reject) => {
     https
-      .get(url, { headers: { "User-Agent": "testwash-npm-wrapper" } }, (res) => {
+      .get(parsed, { headers: { "User-Agent": "testwash-npm-wrapper" } }, (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
-          resolve(fetchBuffer(res.headers.location, redirects + 1));
+          const nextUrl = new URL(res.headers.location, parsed).toString();
+          resolve(fetchBuffer(nextUrl, redirects + 1));
           return;
         }
         if (res.statusCode !== 200) {
@@ -87,6 +97,10 @@ async function ensureBinary() {
   fs.rmSync(archivePath, { force: true });
   if (extract.status !== 0) {
     throw new Error(`Failed to extract ${name} (exit ${extract.status})`);
+  }
+  const resolvedRoot = path.resolve(cacheDir) + path.sep;
+  if (!path.resolve(binPath).startsWith(resolvedRoot) || !fs.existsSync(binPath)) {
+    throw new Error(`Extracted binary missing or outside cache directory: ${binPath}`);
   }
   if (process.platform !== "win32") {
     fs.chmodSync(binPath, 0o755);
