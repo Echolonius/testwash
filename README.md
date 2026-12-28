@@ -6,8 +6,8 @@
 
 Written in Rust with `tree-sitter`. No account, no API key, no runtime dependencies.
 
-[![CI](https://github.com/Echolonius/testwash/actions/workflows/ci.yml/badge.svg)](https://github.com/Echolonius/testwash/actions/workflows/ci.yml)
-[![macOS CI](https://github.com/Echolonius/testwash/actions/workflows/macos.yml/badge.svg)](https://github.com/Echolonius/testwash/actions/workflows/macos.yml)
+[![CI](https://github.com/Echolonius/testwash/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Echolonius/testwash/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+[![macOS CI](https://github.com/Echolonius/testwash/actions/workflows/macos.yml/badge.svg?branch=main&event=push)](https://github.com/Echolonius/testwash/actions/workflows/macos.yml?query=branch%3Amain+event%3Apush)
 [![crates.io](https://img.shields.io/crates/v/testwash.svg)](https://crates.io/crates/testwash)
 [![GitHub Release](https://img.shields.io/github/v/release/Echolonius/testwash)](https://github.com/Echolonius/testwash/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey.svg)](LICENSE)
