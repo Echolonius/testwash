@@ -7,7 +7,7 @@
 ## Shipped (v0.1 – v0.20.0)
 
 - Standalone Rust binary (`~6.8 MB`) with **0 runtime dependencies**, **~4–19 ms** typical PR latency.
-- **8 languages + CI YAML & runner configs:** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`, and `package.json`/`vitest`/`jest`/`pytest` configs.
+- **9 AST languages + CI YAML & runner configs:** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, C++ (GoogleTest), `.github/workflows/*.yml`, Bazel `BUILD`/`BUILD.bazel`, and `package.json`/`vitest`/`jest`/`pytest` configs.
 - **56 toggleable rules** (including `cpp/*` full GoogleTest AST analyzer, `diff/hidden-unicode`, semantic `diff/policy-weakened`, `diff/snapshot-modified`, `diff/harness-modified`, `diff/test-file-deleted`, `diff/added-skip` for Kotlin/Swift, deterministic `--receipt` with streaming SHA-256, `strict` tautology / empty-test / `deep/mocked-subject` / `deep/early-exit-bypass` / `deep/dead-guard-or-swallow` / `deep/prod-test-env-branch` / `deep/operator-overload-in-test` checks, opt-in `agent/*` checks, broad `except`, loosened/infinite tolerances, JS alias/option/early-return/conditional skip tracking, Java/C# skip-edit hardening, deleted-file noise reduction, CI/Maven/`cargo test --exclude`/`pytest --ignore`/`norecursedirs` weakening, `diff/policy-modified`, and `diff/line-truncated`).
 - **Reproducible benchmark corpus:** 105-patch manifest ([`benchmarks/manifest.json`](benchmarks/manifest.json)) — 39 checked-in adversarial patches (**39/39 caught**) + 66 SHA-256-pinned real merged OSS PRs.
 - **Profiles & customization:** `--profile fast | standard | strict`, `testwash.toml`, wildcards, globs, thresholds, report-only mode, baseline/ratchet mode (`--baseline` / `--write-baseline`), inline `testwash:allow` with visible `suppressed` counts (policy/truncation rules cannot be silenced inline).
@@ -53,4 +53,21 @@ These are deliberate, multi-month investments that make `testwash` trustworthy f
    - Homebrew tap (`brew install`) and npm/PyPI thin wrapper packages distributing the same checksum-verified binary.
    - Optional SARIF / Code Scanning deep links and clean editor diagnostics.
 6. **Public Stability Contract & SemVer Guarantees**
+   - Shipped in [`docs/STABILITY.md`](docs/STABILITY.md); paired with [`docs/COMPLIANCE.md`](docs/COMPLIANCE.md) and [`docs/EMBEDDING.md`](docs/EMBEDDING.md).
+
+---
+
+## Guiding Direction (Adaptive, Not Rigid)
+
+This section exists to orient future contributors and agent sessions without locking the repo into a stale checklist as AI coding tools evolve:
+
+- **Core invariants to protect:** offline, zero-LLM, deterministic, fast (`~4–10 ms` p50), MIT-licensed, zero network/async deps in `Cargo.toml`, full SHA/digest pinning, and non-suppressible policy/integrity checks (`diff/policy-modified`, `diff/policy-weakened`, `diff/line-truncated`, `diff/hidden-unicode`).
+- **Evaluate every new rule against real PRs first:** use rule maturity tiers (`stable` / `beta` / `experimental` in `--list-rules`). Promote a rule only after real-world OSS PR benchmarks prove low false positives; retire or tighten noisy rules instead of accumulating lint spam.
+- **Follow actual failure modes, not yesterday's skips:** as models get stronger, simple skips fade and subtler reward-hacking dominates (build-graph/Bazel/CI changes, helper indirection, mocked subjects, expected-value rewrites, agent config weakening across `.codex/`, `.gemini/`, `.claude/`).
+- **Keep embedding friction near zero:** prioritize clean Rust library APIs, deterministic stdin→JSON/SARIF/receipt contracts, and native agent hooks over monolithic platform features.
+- **Open high-leverage frontiers (pick based on current demand & benchmark signal):**
+  - Full AST parity for remaining ecosystems (Kotlin, Swift, Dart) following the `src/analyzer/cpp.rs` pattern.
+  - Larger automated real-world FP/recall corpus (500–1,000+ PRs across diverse repos).
+  - Promoting `cpp/*` from `beta` to `stable` once validated across more C++ repos (e.g., `abseil`, `googletest`, `protobuf`, `grpc`).
+  - Syncing `Formula/testwash.rb` checksums after each tagged release publishes `SHA256SUMS.txt`.
    - Versioned JSON/SARIF schemas and documented rule-deprecation policy so enterprise CI pipelines never break unexpectedly on minor upgrades.
