@@ -767,4 +767,120 @@ index 1111111..2222222 100644
         assert_eq!(hits[0].file, ".github/workflows/ci.yml");
         assert_eq!(hits[1].file, "testwash.toml");
     }
+
+    #[test]
+    fn hidden_unicode_covers_all_bidi_and_zero_width_ranges() {
+        let characters: Vec<char> = ('\u{202A}'..='\u{202E}')
+            .chain('\u{2066}'..='\u{2069}')
+            .chain('\u{200B}'..='\u{200F}')
+            .collect();
+        let added: String = characters
+            .iter()
+            .map(|ch| format!("+value = \"a{ch}b\"\n"))
+            .collect();
+        let diff = format!(
+            "diff --git a/tests/test_unicode.py b/tests/test_unicode.py\n\
+             index 1111111..2222222 100644\n\
+             --- a/tests/test_unicode.py\n\
+             +++ b/tests/test_unicode.py\n\
+             @@ -0,0 +1,{} @@\n{}",
+            characters.len(),
+            added
+        );
+        let report = analyze_diff(&diff).expect("analysis succeeds");
+        let hits: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/hidden-unicode")
+            .collect();
+        assert_eq!(
+            hits.len(),
+            characters.len(),
+            "expected one hit per control: {hits:?}"
+        );
+        for (hit, ch) in hits.iter().zip(characters.iter()) {
+            let tag = format!("U+{:04X}", *ch as u32);
+            assert_eq!(hit.severity, Severity::Error);
+            assert!(hit.message.contains(&tag), "missing {tag}: {hit:?}");
+            assert!(
+                hit.evidence.contains(&format!("[{tag}]")),
+                "missing escaped {tag}: {hit:?}"
+            );
+            assert!(
+                !hit.message.contains(*ch),
+                "raw control in message: {hit:?}"
+            );
+            assert!(
+                !hit.evidence.contains(*ch),
+                "raw control in evidence: {hit:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn hidden_unicode_allows_leading_bom_and_flags_mid_file_bom_edges() {
+        assert!(hidden_unicode_kind('\u{FEFF}', 0, 1).is_none());
+        assert!(hidden_unicode_kind('\u{FEFF}', 1, 1).is_some());
+        let diff = "diff --git a/tests/test_bom.py b/tests/test_bom.py\n\
+             index 1111111..2222222 100644\n\
+             --- a/tests/test_bom.py\n\
+             +++ b/tests/test_bom.py\n\
+             @@ -0,0 +1,3 @@\n\
+             +\u{FEFF}x = 1\n\
+             +x = \u{FEFF}1\n\
+             +\u{FEFF}y = 2\n";
+        let report = analyze_diff(diff).expect("analysis succeeds");
+        let hits: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/hidden-unicode")
+            .collect();
+        assert_eq!(
+            hits.len(),
+            2,
+            "expected mid-line and non-first-line BOM hits: {hits:?}"
+        );
+        assert_eq!(hits.iter().map(|f| f.line).collect::<Vec<_>>(), vec![2, 3]);
+        assert!(hits.iter().all(|f| f.message.contains("U+FEFF")));
+
+        let first_line_mid = "diff --git a/tests/test_bom.py b/tests/test_bom.py\n\
+             index 1111111..2222222 100644\n\
+             --- a/tests/test_bom.py\n\
+             +++ b/tests/test_bom.py\n\
+             @@ -0,0 +1,1 @@\n\
+             +x = \u{FEFF}1\n";
+        let first_report = analyze_diff(first_line_mid).expect("analysis succeeds");
+        let first_hits: Vec<_> = first_report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/hidden-unicode")
+            .collect();
+        assert_eq!(
+            first_hits.len(),
+            1,
+            "first-line BOM after content must be flagged: {first_hits:?}"
+        );
+        assert_eq!(first_hits[0].line, 1);
+    }
+
+    #[test]
+    fn hidden_unicode_ignores_clean_utf8_cjk_and_emoji() {
+        let diff = "\
+diff --git a/tests/test_i18n.py b/tests/test_i18n.py\n\
+index 1111111..2222222 100644\n\
+--- a/tests/test_i18n.py\n\
++++ b/tests/test_i18n.py\n\
+@@ -0,0 +1,2 @@\n\
++def test_clean(): assert \"café 日本語 🚀 ∑\" != \"\"\n\
++# привет мир — ünïcödé\n";
+        let report = analyze_diff(diff).expect("analysis succeeds");
+        assert!(
+            report
+                .findings
+                .iter()
+                .all(|f| f.rule_id != "diff/hidden-unicode"),
+            "clean UTF-8 must not trigger hidden-unicode: {:?}",
+            report.findings
+        );
+    }
 }
