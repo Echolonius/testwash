@@ -323,6 +323,11 @@ pub fn is_test_path(path: &str) -> bool {
         || filename.ends_with("_test.exs")
         || filename.ends_with("spec.hs")
         || filename.ends_with("spec.scala")
+        || filename.ends_with("_test.jl")
+        || filename == "runtests.jl"
+        || filename.ends_with("_test.clj")
+        || filename.ends_with("_tests.erl")
+        || filename.ends_with("_suite.erl")
         || (lower.starts_with("t/") || lower.contains("/t/")) && filename.ends_with(".t")
         || filename.ends_with("_test.cc")
         || filename.ends_with("_test.cpp")

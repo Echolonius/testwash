@@ -210,7 +210,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let lower = path.to_ascii_lowercase();
             let is_known_unsupported_test_ext = [
                 ".dart", ".swift", ".kt", ".kts", ".m", ".mm", ".scala", ".ex", ".exs", ".zig",
-                ".lua", ".hs", ".r", ".t",
+                ".lua", ".hs", ".r", ".t", ".jl", ".clj", ".cljs", ".erl", ".ml",
             ]
             .iter()
             .any(|ext| lower.ends_with(ext));
@@ -238,6 +238,10 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let is_r = lower.ends_with(".r");
             let is_hs = lower.ends_with(".hs");
             let is_perl = lower.ends_with(".t") || lower.ends_with(".pl");
+            let is_julia = lower.ends_with(".jl");
+            let is_clojure = lower.ends_with(".clj") || lower.ends_with(".cljs");
+            let is_erlang = lower.ends_with(".erl");
+            let is_ocaml = lower.ends_with(".ml");
             if is_kt
                 || is_swift
                 || is_dart
@@ -248,6 +252,10 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                 || is_r
                 || is_hs
                 || is_perl
+                || is_julia
+                || is_clojure
+                || is_erlang
+                || is_ocaml
             {
                 for hunk in &file.hunks {
                     for dl in &hunk.lines {
@@ -257,8 +265,11 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                         let trimmed = dl.content.trim();
                         if trimmed.starts_with("//")
                             || trimmed.starts_with("/*")
-                            || ((is_elixir || is_r || is_perl) && trimmed.starts_with('#'))
+                            || ((is_elixir || is_r || is_perl || is_julia)
+                                && trimmed.starts_with('#'))
                             || ((is_lua || is_hs) && trimmed.starts_with("--"))
+                            || ((is_clojure || is_erlang) && trimmed.starts_with([';', '%']))
+                            || (is_ocaml && trimmed.starts_with("(*"))
                         {
                             continue;
                         }
@@ -296,7 +307,15 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                                 && (trimmed.contains("plan skip_all")
                                     || trimmed.starts_with("skip(")
                                     || trimmed.starts_with("skip ")
-                                    || trimmed.starts_with("TODO:")));
+                                    || trimmed.starts_with("TODO:")))
+                            || (is_julia
+                                && (trimmed.contains("@test_broken")
+                                    || trimmed.contains("@test_skip")))
+                            || (is_clojure && trimmed.starts_with("(comment"))
+                            || (is_erlang && trimmed.contains("{skip,"))
+                            || (is_ocaml
+                                && (trimmed.contains("Alcotest.skip")
+                                    || trimmed.contains("skip_if ")));
                         if matched {
                             out.push(Finding {
                                 rule_id: "diff/added-skip".to_string(),
@@ -1022,5 +1041,90 @@ diff --git a/test/auth_test.exs b/test/auth_test.exs
             .filter(|f| f.rule_id == "diff/added-skip")
             .collect();
         assert_eq!(skips.len(), 7, "expected 7 skips: {:?}", report.findings);
+    }
+
+    #[test]
+    fn polyglot_comments_stay_clean_and_julia_clojure_erlang_ocaml_flag_skips() {
+        let negative_diff = "\
+diff --git a/t/auth.t b/t/auth.t
+--- a/t/auth.t
++++ b/t/auth.t
+@@ -1,1 +1,2 @@
++# plan skip_all => 'commented';
+diff --git a/test/AuthSpec.hs b/test/AuthSpec.hs
+--- a/test/AuthSpec.hs
++++ b/test/AuthSpec.hs
+@@ -1,1 +1,2 @@
++-- pendingWith \"commented\"
+diff --git a/tests/testthat/test-auth.R b/tests/testthat/test-auth.R
+--- a/tests/testthat/test-auth.R
++++ b/tests/testthat/test-auth.R
+@@ -1,1 +1,2 @@
++# skip_if(TRUE, \"commented\")
+diff --git a/spec/auth_spec.lua b/spec/auth_spec.lua
+--- a/spec/auth_spec.lua
++++ b/spec/auth_spec.lua
+@@ -1,1 +1,2 @@
++-- pending(\"commented\")
+diff --git a/src/auth_test.zig b/src/auth_test.zig
+--- a/src/auth_test.zig
++++ b/src/auth_test.zig
+@@ -1,1 +1,2 @@
++// return error.SkipZigTest;
+diff --git a/src/test/scala/AuthSpec.scala b/src/test/scala/AuthSpec.scala
+--- a/src/test/scala/AuthSpec.scala
++++ b/src/test/scala/AuthSpec.scala
+@@ -1,1 +1,2 @@
++// ignore(\"commented\") {}
+diff --git a/test/auth_test.exs b/test/auth_test.exs
+--- a/test/auth_test.exs
++++ b/test/auth_test.exs
+@@ -1,1 +1,2 @@
++# @tag :skip
+";
+        let neg_report = analyze_diff(negative_diff).expect("analysis succeeds");
+        assert!(
+            neg_report
+                .findings
+                .iter()
+                .all(|f| f.rule_id != "diff/added-skip"),
+            "commented skips must not fire: {:?}",
+            neg_report.findings
+        );
+
+        let extra_diff = "\
+diff --git a/test/runtests.jl b/test/runtests.jl
+--- a/test/runtests.jl
++++ b/test/runtests.jl
+@@ -1,1 +1,2 @@
++@test_broken 1 == 2
+diff --git a/test/auth_test.clj b/test/auth_test.clj
+--- a/test/auth_test.clj
++++ b/test/auth_test.clj
+@@ -1,1 +1,2 @@
++(comment (is (= 1 2)))
+diff --git a/test/auth_tests.erl b/test/auth_tests.erl
+--- a/test/auth_tests.erl
++++ b/test/auth_tests.erl
+@@ -1,1 +1,2 @@
++    {skip, \"flaky\"}.
+diff --git a/tests/test_auth.ml b/tests/test_auth.ml
+--- a/tests/test_auth.ml
++++ b/tests/test_auth.ml
+@@ -1,1 +1,2 @@
++  Alcotest.skip ()
+";
+        let extra_report = analyze_diff(extra_diff).expect("analysis succeeds");
+        let skips: Vec<_> = extra_report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/added-skip")
+            .collect();
+        assert_eq!(
+            skips.len(),
+            4,
+            "expected 4 extra polyglot skips: {:?}",
+            extra_report.findings
+        );
     }
 }

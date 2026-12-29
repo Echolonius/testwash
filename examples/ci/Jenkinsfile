@@ -1,0 +1,26 @@
+// Drop-in Jenkinsfile stage running testwash as a blocking CI gate.
+// Copy this stage into your repository's Jenkinsfile and pin a release checksum.
+pipeline {
+  agent any
+  stages {
+    stage('Test Integrity Gate') {
+      steps {
+        sh '''
+          set -euo pipefail
+          git fetch origin "${CHANGE_TARGET:-main}" --depth=50
+          git diff --unified=3 "origin/${CHANGE_TARGET:-main}...HEAD" > pr.diff
+          if [ -s pr.diff ]; then
+            testwash --fail-on error --fail-on-truncated --format sarif --stats < pr.diff > testwash.sarif
+          else
+            echo "Empty diff; skipping testwash."
+          fi
+        '''
+      }
+      post {
+        always {
+          archiveArtifacts artifacts: 'testwash.sarif', allowEmptyArchive: true
+        }
+      }
+    }
+  }
+}

@@ -17,6 +17,9 @@ Pick the starter closest to your repository and copy it to `./testwash.toml`:
 | Strict Vitest / TypeScript repo | [`vitest-strict.toml`](vitest-strict.toml) | `strict` profile for `js/*` skips, todos, assertion weakenings, and dead guards |
 | Strict Python (pytest + ruff) repo | [`python-strict.toml`](python-strict.toml) | `strict` profile for `python/*` skips, broad excepts, and `# noqa` suppressions |
 | Turborepo monorepo | [`turborepo.toml`](turborepo.toml) | `standard` profile ignoring `.turbo/**` and workspace build/coverage outputs |
+| C++ / CMake / GoogleTest repo | [`cpp-cmake-gtest.toml`](cpp-cmake-gtest.toml) | Guards `cpp/*` deletions, `GTEST_SKIP()`, `DISABLED_`, and ignores `build/**` |
+| Java / Maven / Gradle Spring service | [`java-spring.toml`](java-spring.toml) | Guards JUnit/AssertJ `java/*` rules plus `pom.xml`/Gradle test-skip edits |
+| C# / .NET xUnit + FluentAssertions | [`dotnet-xunit.toml`](dotnet-xunit.toml) | Guards `csharp/*` rules including FluentAssertions chain weakenings |
 
 ```sh
 # Example: adopt the eval-harness preset

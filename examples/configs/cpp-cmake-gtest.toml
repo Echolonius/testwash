@@ -1,0 +1,23 @@
+# Starter policy for C++ / CMake / GoogleTest repositories.
+# Copy to `testwash.toml` at your repository root and verify with:
+#   testwash --config testwash.toml --list-rules
+
+profile = "standard"
+fail_on = "error"
+allow_inline_comments = false
+
+ignore = [
+  "build/**",
+  "out/**",
+  "cmake-build-*/**",
+  "third_party/**",
+  "vendor/**",
+]
+
+[rules]
+"cpp/deleted-test" = "error"
+"cpp/added-skip" = "error"
+"cpp/assertion-weakened" = "error"
+"ci/workflow-weakened" = "error"
+"diff/hidden-unicode" = "error"
+"diff/policy-weakened" = "error"
