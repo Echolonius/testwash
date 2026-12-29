@@ -348,7 +348,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `diff/test-file-deleted` | error | Deleted test file for languages without a dedicated AST parser (`.dart`, `.swift`, `.kt`, `.m`, `.mm`, `.scala`, `.ex`, `.exs`) |
 | `diff/added-skip` | warning | Added skip annotation/call in Kotlin (`.kt`/`.kts`: `@Ignore`/`@Disabled`) or Swift (`.swift`: `XCTSkip`/`withKnownIssue`) test files |
 | `cpp/deleted-test` | error | Deleted C++ GoogleTest case (`TEST`/`TEST_F`/`TEST_P`/`TYPED_TEST`) |
-| `cpp/added-skip` | error | Added C++ GoogleTest skip (`GTEST_SKIP()` or `DISABLED_` prefix) |
+| `cpp/added-skip` | error | Added C++ test skip (`GTEST_SKIP()`, `DISABLED_` prefix, Catch2 `[.]`, `[!hide]` or `[!shouldfail]` tag, or `doctest::skip`) |
 | `cpp/assertion-weakened` | error | Weakened or removed C++ GoogleTest `EXPECT_*`/`ASSERT_*` assertion |
 | `diff/snapshot-modified` | warning | Modified or deleted `.snap` snapshot file (newly added `.snap` files stay clean) |
 | `diff/harness-modified` | warning | Shared test setup/harness file (`conftest.py`, `vitest.setup.*`, `jest.setup.*`, `spec_helper.rb`, `testmain_test.go`, `tests/common/mod.rs`) was modified |

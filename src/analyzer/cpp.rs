@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use tree_sitter::Parser;
+use tree_sitter::{Node, Parser};
 
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, is_self_comparison, is_test_path, normalize_ws,
@@ -26,6 +26,8 @@ struct CppSkip {
     line: usize,
     evidence: String,
     key: String,
+    /// What the message calls it.
+    what: &'static str,
 }
 
 #[derive(Debug, Clone)]
@@ -53,11 +55,71 @@ fn is_gtest_macro(name: &str) -> bool {
 }
 
 fn is_gtest_wrapper_macro(name: &str) -> bool {
-    name.ends_with("_TEST")
-        || name.ends_with("_TEST_F")
-        || name.ends_with("_TEST_P")
-        || name.ends_with("_TYPED_TEST")
-        || name.ends_with("_TYPED_TEST_P")
+    // `FRIEND_TEST(A, B)` only declares `TEST(A, B)` a friend of a class.
+    name != "FRIEND_TEST"
+        && (name.ends_with("_TEST")
+            || name.ends_with("_TEST_F")
+            || name.ends_with("_TEST_P")
+            || name.ends_with("_TYPED_TEST")
+            || name.ends_with("_TYPED_TEST_P"))
+}
+
+/// Catch2 macros that take the tags of a test case as their second string argument.
+fn is_catch2_test_macro(name: &str) -> bool {
+    let name = name.strip_prefix("CATCH_").unwrap_or(name);
+    matches!(
+        name,
+        "TEST_CASE"
+            | "TEST_CASE_METHOD"
+            | "TEST_CASE_PERSISTENT_FIXTURE"
+            | "METHOD_AS_TEST_CASE"
+            | "REGISTER_TEST_CASE"
+            | "SCENARIO"
+            | "SCENARIO_METHOD"
+    ) || (name.starts_with("TEMPLATE_") && name.contains("TEST_CASE"))
+}
+
+/// The Catch2 tags in `text` that keep a test out of the default run or make its failure a pass,
+/// each as the key and the name of a skip.
+fn catch2_masks(text: &str) -> Vec<(&'static str, &'static str)> {
+    let mut masks = Vec::new();
+    for tag in text.split('[').skip(1).filter_map(|t| t.split_once(']')) {
+        let tag = tag.0.to_ascii_lowercase();
+        // `[.name]` is short for `[.][name]`, and `[!hide]` is the older name of `[.]`.
+        let mask = if tag.starts_with('.') || tag == "!hide" {
+            ("[.]", "Catch2 hidden-test tag")
+        } else if tag == "!shouldfail" {
+            ("[!shouldfail]", "Catch2 should-fail tag")
+        } else {
+            continue;
+        };
+        if !masks.contains(&mask) {
+            masks.push(mask);
+        }
+    }
+    masks
+}
+
+/// The string literals that hold the tags of the Catch2 test case `call`.
+fn catch2_tag_literals(call: Node<'_>) -> Vec<Node<'_>> {
+    let is_string = |n: &Node<'_>| {
+        matches!(
+            n.kind(),
+            "string_literal" | "raw_string_literal" | "concatenated_string"
+        )
+    };
+    let Some(args) = call.child_by_field_name("arguments") else {
+        return Vec::new();
+    };
+    let mut cursor = args.walk();
+    let Some(tags) = args.named_children(&mut cursor).filter(is_string).nth(1) else {
+        return Vec::new();
+    };
+    if tags.kind() != "concatenated_string" {
+        return vec![tags];
+    }
+    let mut cursor = tags.walk();
+    tags.named_children(&mut cursor).filter(is_string).collect()
 }
 
 fn is_strong_assert_macro(name: &str) -> bool {
@@ -216,6 +278,7 @@ fn extract_from_side(
                                         line: line_no,
                                         key: format!("{name}({suite},{test_name})"),
                                         evidence: norm.clone(),
+                                        what: "GoogleTest skip",
                                     });
                                 }
                                 tests.push(CppTest {
@@ -236,6 +299,52 @@ fn extract_from_side(
             if let Some(func_node) = node.child_by_field_name("function") {
                 if let Ok(raw_name) = func_node.utf8_text(snippet.as_bytes()) {
                     let name = raw_name.trim();
+                    if is_catch2_test_macro(name) {
+                        for literal in catch2_tag_literals(node) {
+                            let Some(line_no) = touches_changed(
+                                literal.start_position().row,
+                                literal.end_position().row,
+                                line_map,
+                                0,
+                            ) else {
+                                continue;
+                            };
+                            let tags = literal.utf8_text(snippet.as_bytes()).unwrap_or("");
+                            for (key, what) in catch2_masks(tags) {
+                                skips.push(CppSkip {
+                                    line: line_no,
+                                    key: key.to_string(),
+                                    evidence: normalize_ws(
+                                        node.utf8_text(snippet.as_bytes()).unwrap_or(tags),
+                                    ),
+                                    what,
+                                });
+                            }
+                        }
+                    }
+                    let is_doctest_skip = name == "doctest::skip"
+                        && node
+                            .child_by_field_name("arguments")
+                            .and_then(|args| args.utf8_text(snippet.as_bytes()).ok())
+                            .is_some_and(|args| normalize_ws(args) != "(false)");
+                    if is_doctest_skip {
+                        if let Some(line_no) = touches_changed(
+                            node.start_position().row,
+                            node.end_position().row,
+                            line_map,
+                            0,
+                        ) {
+                            skips.push(CppSkip {
+                                line: line_no,
+                                key: name.to_string(),
+                                evidence: normalize_ws(
+                                    node.utf8_text(snippet.as_bytes()).unwrap_or(name),
+                                ),
+                                what: "doctest skip",
+                            });
+                        }
+                        continue;
+                    }
                     if name == "GTEST_SKIP" {
                         if let Some(line_no) = touches_changed(
                             node.start_position().row,
@@ -250,6 +359,7 @@ fn extract_from_side(
                                 line: line_no,
                                 key: ev.clone(),
                                 evidence: ev,
+                                what: "GoogleTest skip",
                             });
                         }
                         continue;
@@ -341,7 +451,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     }
     let out_added_tests = add_tests_left.into_iter().map(|t| t.base_key).collect();
 
-    // 2. Added GTEST_SKIP() or DISABLED_ test prefix.
+    // 2. Added GTEST_SKIP(), DISABLED_ test prefix, Catch2 tag or doctest decorator.
     let (_, new_skips) = cancel_unchanged(rem_skips, add_skips, |s| s.key.clone());
     for s in new_skips {
         findings.push(Finding {
@@ -350,7 +460,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             language: Language::Cpp,
             file: path.to_string(),
             line: s.line,
-            message: format!("Added GoogleTest skip `{}`", s.evidence),
+            message: format!("Added {} `{}`", s.what, s.evidence),
             evidence: s.evidence,
         });
     }
@@ -632,5 +742,109 @@ index 1111111..2222222 100644
         let res = analyze(&files[0]).unwrap();
         assert!(res.findings.is_empty(), "got: {:?}", res.findings);
         assert!(res.removed_tests.is_empty(), "got: {:?}", res.removed_tests);
+    }
+
+    /// Messages of the `cpp/added-skip` findings of a hunk in a C++ test file.
+    fn skip_messages(hunk: &str) -> Vec<String> {
+        let count = |mark| hunk.lines().filter(|l| !l.starts_with(mark)).count();
+        let diff = format!(
+            "diff --git a/tests/parser_test.cpp b/tests/parser_test.cpp\n--- a/tests/parser_test.cpp\n+++ b/tests/parser_test.cpp\n@@ -1,{} +1,{} @@\n{hunk}",
+            count('+'),
+            count('-')
+        );
+        analyze(&parse_unified_diff(&diff)[0])
+            .unwrap()
+            .findings
+            .into_iter()
+            .filter(|f| f.rule_id == "cpp/added-skip")
+            .map(|f| f.message)
+            .collect()
+    }
+
+    #[test]
+    fn catches_catch2_tags_and_doctest_skip() {
+        for (header, message) in [
+            (
+                "+TEST_CASE(\"a\", \"[parser][!hide]\") {",
+                "Added Catch2 hidden-test tag `TEST_CASE(\"a\", \"[parser][!hide]\")`",
+            ),
+            (
+                "-TEST_CASE(\"a\", \"[parser]\") {\n+TEST_CASE(\"a\", \"[parser][.]\") {",
+                "Added Catch2 hidden-test tag `TEST_CASE(\"a\", \"[parser][.]\")`",
+            ),
+            (
+                "-TEST_CASE(\"a\", \"[parser]\") {\n+TEST_CASE(\"a\", \"[.parser]\") {",
+                "Added Catch2 hidden-test tag `TEST_CASE(\"a\", \"[.parser]\")`",
+            ),
+            (
+                " TEST_CASE_METHOD(Fix,\n                  \"a\",\n-                 \"[parser]\") {\n+                 \"[parser]\"\n+                 \"[!ShouldFail]\") {",
+                "Added Catch2 should-fail tag `TEST_CASE_METHOD(Fix, \"a\", \"[parser]\" \"[!ShouldFail]\")`",
+            ),
+            (
+                "+TEMPLATE_TEST_CASE(\"a\", \"[.]\", int, std::string) {",
+                "Added Catch2 hidden-test tag `TEMPLATE_TEST_CASE(\"a\", \"[.]\", int, std::string)`",
+            ),
+            (
+                "-TEST_CASE(\"a\") {\n+TEST_CASE(\"a\" * doctest::skip()) {",
+                "Added doctest skip `doctest::skip()`",
+            ),
+            (
+                " TEST_CASE(\"a\"\n+          * doctest::skip(true)\n           * doctest::timeout(5)) {",
+                "Added doctest skip `doctest::skip(true)`",
+            ),
+            (
+                "+TEST_CASE_TEMPLATE(\"a\" * doctest::skip(), T, int, float) {",
+                "Added doctest skip `doctest::skip()`",
+            ),
+        ] {
+            let hunk = format!("{header}\n   CHECK(parse(\"a\") == 1);\n }}\n");
+            assert_eq!(skip_messages(&hunk), [message], "{header}");
+        }
+    }
+
+    #[test]
+    fn ignores_catch2_and_doctest_headers_that_mask_nothing_new() {
+        for header in [
+            "+TEST_CASE(\"reads [.] and [!hide]\", \"[parser]\") {",
+            "+TEST_CASE(\"a\", \"[parser][v1.2][!mayfail]\") {",
+            "-TEST_CASE(\"a\", \"[parser][!hide]\") {\n+TEST_CASE(\"b\", \"[.][parser]\") {",
+            " TEST_CASE(\"a\",\n-          \"[.]\"\n+          \"[parser]\"\n           \"[.]\") {",
+            "-TEST_CASE(\"a\", \"[.]\") {\n+TEST_CASE(\"a\") {",
+            "+TEST_CASE(\"a\" * doctest::skip(false)) {",
+            "-TEST_CASE(\"a\" * doctest::skip()) {\n+TEST_CASE(\"b\" * doctest::skip()) {",
+            "+TEST_CASE(\"a\" * doctest::description(\"doctest::skip()\")) {",
+        ] {
+            let hunk = format!("{header}\n   CHECK(parse(\"a\") == 1);\n }}\n");
+            let hits = skip_messages(&hunk);
+            assert!(hits.is_empty(), "{header}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn friend_test_and_suite_instantiations_are_no_test_cases() {
+        for line in [
+            "  FRIEND_TEST(ParserTest, ReadsTokens);",
+            "  FRIEND_TEST(ParserTest, DISABLED_ReadsTokens);",
+            "INSTANTIATE_TEST_SUITE_P(All, ParserTest, ::testing::Values(1, 2));",
+            "INSTANTIATE_TYPED_TEST_SUITE_P(My, ParserTest, ParserTypes);",
+            "TYPED_TEST_SUITE(ParserTest, ParserTypes);",
+            "REGISTER_TYPED_TEST_SUITE_P(ParserTest, ReadsTokens, Fails);",
+        ] {
+            for (open, close) in [("", ""), (" class Parser {\n", " };\n")] {
+                for mark in ['-', '+'] {
+                    let diff = format!(
+                        "diff --git a/src/parser_test.cc b/src/parser_test.cc\n--- a/src/parser_test.cc\n+++ b/src/parser_test.cc\n@@ -1,5 +1,5 @@\n{open}{mark}{line}\n{close}"
+                    );
+                    let res = analyze(&parse_unified_diff(&diff)[0]).unwrap();
+                    assert!(res.findings.is_empty(), "{diff}: {:?}", res.findings);
+                    assert!(
+                        res.removed_tests.is_empty(),
+                        "{diff}: {:?}",
+                        res.removed_tests
+                    );
+                    assert!(res.added_tests.is_empty(), "{diff}: {:?}", res.added_tests);
+                }
+            }
+        }
     }
 }

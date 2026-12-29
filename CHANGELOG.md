@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Masked Catch2 and doctest cases (`src/analyzer/cpp.rs`):** `cpp/added-skip` now flags a Catch2 test case that gains a `[.]`, `[.name]`, `[!hide]` or `[!shouldfail]` tag (#182) and an added `doctest::skip()` decorator (#183). `FRIEND_TEST(...)` no longer counts as a test case, so removing one is no `cpp/deleted-test` (#184).
 - **Bitbucket Pipelines, Drone, Travis CI and Woodpecker (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now scans `bitbucket-pipelines.yml` (`on-fail` with `strategy: ignore`) (#162), `.drone.yml` (`failure: ignore`) (#163), `.travis.yml` (`allow_failures`) (#164) and `.woodpecker.yml` / `.woodpecker/*.yml` (`failure: ignore`) (#165), each also for `|| true` and the other shell bypasses. `diff/hidden-unicode` covers these files too.
 
 ## [0.22.0] - 2026-12-29
