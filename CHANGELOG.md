@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-29
+
+### Added
+
+- **Inequality-loosening rule (`deep/inequality-loosening`, `src/analyzer/deep.rs`):** flags exact equality assertions (`==`, `toBe`, `toEqual`, `toStrictEqual`) loosened to inequality checks (`>=`, `>`, `<=`, `<`, `toBeGreaterThan*`, `toBeLessThan*`) within the same hunk (#297).
+- **Base-ref config pinning (`--config-ref <REV>`, `src/main.rs`):** loads `testwash.toml` / `.testwash.toml` from a trusted git revision instead of the PR working tree to prevent policy tampering during scans (#298).
+- **One-command hook installer (`--install-hook <TARGET>`, `src/main.rs`):** idempotently merges hook config for Claude Code, Gemini, Cursor, and Codex, and prints ready-to-paste configs for Copilot and Aider (#299).
+- **Opt-in hardcoded-return warning (`deep/hardcoded-return-in-prod`, `src/analyzer/deep.rs`):** flags compound literal-equality branches returning hardcoded literals in production code (#300).
+- **Dynamic auto-generated glossary (`docs/GLOSSARY.md`, `scripts/gen_glossary.py`):** keeps the full rule catalog synced automatically with `src/rules.rs` via `scripts/check_sync.py` (#285).
+
+### Changed
+
+- **Release profile tuning (`Cargo.toml`):** enabled full LTO (`lto = true`) and `codegen-units = 1` for smaller, faster release binaries (#296).
+- **Automated Homebrew tap sync & cross-session guardrails (`.github/workflows/release.yml`, `AGENTS.md`):** adds `update-homebrew-tap` job and durable continuity rules (#284).
+
 ## [0.23.2] - 2026-12-29
 
 ### Added
