@@ -47,7 +47,8 @@ impl RuleMeta {
             | "diff/added-skip"
             | "deep/tautology-assert"
             | "deep/empty-test-body"
-            | "deep/mocked-subject" => RuleMaturity::Beta,
+            | "deep/mocked-subject"
+            | "deep/inequality-loosening" => RuleMaturity::Beta,
             _ => RuleMaturity::Stable,
         }
     }
@@ -335,6 +336,12 @@ pub const RULES: &[RuleMeta] = &[
         name: "DeepDeadGuardOrSwallow",
         short_description: "Added dead guard (if False / if (false)), constant-true or unconditional early return, contextlib.suppress, empty, comment-only or log-only catch, except or recover() block, or Rust let _ = in place of an unwrapped Result in a test file",
         default_severity: Severity::Error,
+    },
+    RuleMeta {
+        id: "deep/inequality-loosening",
+        name: "DeepInequalityLoosening",
+        short_description: "Replaced an exact equality assertion (== / toBe / toEqual) with an inequality check (>= / > / <= / < / toBeGreaterThan*)",
+        default_severity: Severity::Warning,
     },
     RuleMeta {
         id: "diff/test-file-renamed",

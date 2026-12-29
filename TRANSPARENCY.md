@@ -64,7 +64,7 @@ cargo run -- --print-default-config
 - **Unified diff parser (spaces in paths, generated/lockfile skips):** [`src/diff.rs`](src/diff.rs)
 - **Config, wildcards, globs, thresholds:** [`src/config.rs`](src/config.rs)
 - **Baseline / ratchet matching (deterministic, line-number independent):** [`src/baseline.rs`](src/baseline.rs)
-- **Rule catalog (62 rules across 11 languages + CI YAML + runner configs + deep + agent + diff hygiene):** [`src/rules.rs`](src/rules.rs)
+- **Rule catalog (63 rules across 11 languages + CI YAML + runner configs + deep + agent + diff hygiene):** [`src/rules.rs`](src/rules.rs)
 - **Analyzer orchestration & cross-file move cancellation:** [`src/analyzer/mod.rs`](src/analyzer/mod.rs)
 - **Language & domain analyzers:** [`rust.rs`](src/analyzer/rust.rs), [`python.rs`](src/analyzer/python.rs), [`js.rs`](src/analyzer/js.rs), [`go.rs`](src/analyzer/go.rs), [`java.rs`](src/analyzer/java.rs), [`csharp.rs`](src/analyzer/csharp.rs), [`fluent.rs`](src/analyzer/fluent.rs), [`cases.rs`](src/analyzer/cases.rs), [`ruby.rs`](src/analyzer/ruby.rs), [`php.rs`](src/analyzer/php.rs), [`cpp.rs`](src/analyzer/cpp.rs), [`kotlin.rs`](src/analyzer/kotlin.rs), [`swift.rs`](src/analyzer/swift.rs), [`cases.rs`](src/analyzer/cases.rs), [`ci.rs`](src/analyzer/ci.rs), [`deep.rs`](src/analyzer/deep.rs), [`aliases.rs`](src/analyzer/aliases.rs), [`agent_config.rs`](src/analyzer/agent_config.rs)
 - **Semantic policy diff & deterministic receipt:** [`src/policy_diff.rs`](src/policy_diff.rs), [`src/receipt.rs`](src/receipt.rs), [`schemas/receipt.schema.json`](schemas/receipt.schema.json), [`schemas/report.schema.json`](schemas/report.schema.json)
