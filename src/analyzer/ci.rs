@@ -323,6 +323,23 @@ struct BuildScope {
     blocks: Vec<bool>,
     /// Make: whether a recipe line here belongs to a test target.
     in_test_target: bool,
+    /// Jenkins: the open blocks.
+    pipeline: Vec<PipelineBlock>,
+    /// Jenkins: the statement so far. One with an open `(` goes on in the next line.
+    statement: String,
+    open_parens: i32,
+    /// Jenkins: the quote that ends the open string, and whether a shell step runs it.
+    script: Option<(&'static str, bool)>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct PipelineBlock {
+    /// Whether the stage around it tests. None when no stage was seen, as in a hunk inside one.
+    in_test_stage: Option<bool>,
+    /// `when`, or `allOf` in it: one false condition skips the stage.
+    is_when: bool,
+    /// `expression` in such a block, until its first statement was read.
+    at_start_of_condition: bool,
 }
 
 impl BuildScope {
@@ -442,6 +459,226 @@ impl BuildScope {
             .then(|| weakening_recipe(recipe))
             .flatten()
     }
+
+    fn jenkins(&mut self, line: &str) -> Option<&'static str> {
+        let mut found = None;
+        let mut rest = line;
+        loop {
+            if self.in_comment {
+                let Some((_, after)) = rest.split_once("*/") else {
+                    break;
+                };
+                self.in_comment = false;
+                rest = after;
+            }
+            if let Some((quote, is_shell)) = self.script {
+                let end = end_of_string(rest, quote);
+                let text = &rest[..end.unwrap_or(rest.len())];
+                if is_shell {
+                    found = found.or(self.shell_step(text));
+                }
+                let Some(end) = end else { break };
+                self.statement.push_str(text);
+                self.statement.push('\'');
+                self.script = None;
+                rest = &rest[end + quote.len()..];
+            }
+            let Some(c) = rest.chars().next() else { break };
+            if rest.starts_with("//") {
+                break;
+            }
+            if let Some(after) = rest.strip_prefix("/*") {
+                self.in_comment = true;
+                rest = after;
+                continue;
+            }
+            if let Some(quote) = ["'''", "\"\"\"", "'", "\""]
+                .into_iter()
+                .find(|quote| rest.starts_with(quote))
+            {
+                self.script = Some((quote, is_shell_step(&self.statement)));
+                self.statement.push('\'');
+                rest = &rest[quote.len()..];
+                continue;
+            }
+            rest = &rest[c.len_utf8()..];
+            if matches!(c, '{' | '}' | ';') {
+                found = found.or(self.pipeline_statement());
+                let statement = std::mem::take(&mut self.statement);
+                self.open_parens = 0;
+                if c == '{' {
+                    self.open_pipeline_block(statement.trim());
+                } else if c == '}' {
+                    self.pipeline.pop();
+                }
+                continue;
+            }
+            self.open_parens += i32::from(c == '(') - i32::from(c == ')');
+            self.statement.push(c);
+        }
+        // Only a string in three quotes goes on in the next line.
+        self.script = self.script.filter(|(quote, _)| quote.len() == 3);
+        if self.script.is_none() {
+            let weakened = self.pipeline_statement();
+            // Cleared after a hit too, so that the next line does not report it again.
+            if weakened.is_some() || self.open_parens <= 0 {
+                self.statement.clear();
+                self.open_parens = 0;
+            }
+            found = found.or(weakened);
+        }
+        found
+    }
+
+    fn open_pipeline_block(&mut self, statement: &str) {
+        let parent = self.pipeline.last().copied().unwrap_or_default();
+        let in_test_stage = match statement.strip_prefix("stage") {
+            Some(name) if name.trim_start().starts_with('(') => name
+                .split('\'')
+                .nth(1)
+                .and_then(stage_runs_tests)
+                .or(parent.in_test_stage)
+                .or(Some(false)),
+            // Steps after a stage clean up or report.
+            _ if statement == "post" => Some(false),
+            _ => parent.in_test_stage,
+        };
+        self.pipeline.push(PipelineBlock {
+            in_test_stage,
+            is_when: statement == "when" || (parent.is_when && statement == "allOf"),
+            at_start_of_condition: parent.is_when && statement == "expression",
+        });
+    }
+
+    /// The statement read so far, as far as it goes.
+    fn pipeline_statement(&mut self) -> Option<&'static str> {
+        let compact: String = self.statement.split_whitespace().collect();
+        if compact.is_empty() {
+            return None;
+        }
+        let mut block = PipelineBlock::default();
+        if let Some(open) = self.pipeline.last_mut() {
+            block = *open;
+            open.at_start_of_condition = false;
+        }
+        if block.in_test_stage == Some(false) {
+            return None;
+        }
+        if block.at_start_of_condition && matches!(compact.as_str(), "returnfalse" | "false") {
+            return Some("when { false }");
+        }
+        if block.is_when && compact == "branch'never'" {
+            return Some("when { branch 'never' }");
+        }
+        let (_, arguments) = compact.split_once("catchError(")?;
+        let (_, result) = arguments.split_once("buildResult:")?;
+        let result = result.trim_start_matches('\'');
+        ["SUCCESS", "UNSTABLE", "null"]
+            .iter()
+            .any(|kept| result.starts_with(kept))
+            .then_some("catchError")
+    }
+
+    /// A line of a shell script. In a stage that does not test, only a test command that cannot
+    /// fail counts.
+    fn shell_step(&self, script: &str) -> Option<&'static str> {
+        let code = strip_yaml_comment(script).to_ascii_lowercase();
+        let pattern = weakening_command(&code)?;
+        let mut commands = code.split(['|', ';', '&']).map(str::trim);
+        let in_test_stage = self.pipeline.last().and_then(|block| block.in_test_stage);
+        let counts = if in_test_stage == Some(false) {
+            pattern.starts_with(['|', ';']) && commands.any(runs_tests)
+        } else {
+            !commands.next().is_some_and(is_cleanup)
+        };
+        counts.then_some(pattern)
+    }
+}
+
+/// Where a Groovy string ends, given the text after its opening quote.
+fn end_of_string(text: &str, quote: &str) -> Option<usize> {
+    let mut from = 0;
+    loop {
+        let next = from + text[from..].find(['\\', quote.chars().next()?])?;
+        if text[next..].starts_with('\\') {
+            from = next + 1 + text[next + 1..].chars().next()?.len_utf8();
+        } else if text[next..].starts_with(quote) {
+            return Some(next);
+        } else {
+            from = next + 1;
+        }
+    }
+}
+
+/// `sh `, `sh(script: `, `sh label: 'unit', script: ` and the same for the other shells, as what
+/// stands before a string.
+fn is_shell_step(statement: &str) -> bool {
+    let is_shell = |word: &str| matches!(word, "sh" | "bat" | "powershell" | "pwsh");
+    let mut words = statement
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|word| !word.is_empty());
+    match words.next_back() {
+        Some("script") => words.any(is_shell),
+        last => last.is_some_and(is_shell),
+    }
+}
+
+/// Whether a stage with this name runs tests: `Unit & integration tests` does, `Deploy to test`
+/// and `Publish test results` do not. None for a name that does not say, such as `Linux`.
+fn stage_runs_tests(name: &str) -> Option<bool> {
+    let name = name.to_ascii_lowercase();
+    let words = || name.split(|c: char| !c.is_ascii_alphanumeric());
+    let has_other_task = words().any(|word| {
+        matches!(
+            word,
+            "deploy"
+                | "deployment"
+                | "release"
+                | "publish"
+                | "upload"
+                | "archive"
+                | "notify"
+                | "report"
+                | "reports"
+                | "results"
+                | "setup"
+                | "prepare"
+                | "provision"
+                | "environment"
+                | "env"
+                | "data"
+                | "db"
+                | "image"
+                | "dependencies"
+                | "deps"
+                | "clean"
+                | "cleanup"
+                | "teardown"
+        )
+    });
+    if has_other_task {
+        return Some(false);
+    }
+    words()
+        .any(|word| {
+            matches!(
+                word,
+                "test" | "tests" | "testing" | "unit" | "integration" | "e2e" | "qa"
+            )
+        })
+        .then_some(true)
+}
+
+/// `rm -rf out` or `docker rm -f db`, which may fail in a test stage too.
+fn is_cleanup(command: &str) -> bool {
+    let mut words = command.split_whitespace();
+    match words.next().unwrap_or("") {
+        "rm" | "mkdir" | "kill" | "pkill" | "killall" => true,
+        "docker" | "docker-compose" | "podman" => {
+            words.any(|word| matches!(word, "rm" | "rmi" | "stop" | "kill" | "down" | "prune"))
+        }
+        _ => false,
+    }
 }
 
 fn is_test_task_name(name: &str) -> bool {
@@ -512,21 +749,6 @@ fn runs_tests(command: &str) -> bool {
     }
 }
 
-fn is_weakening_jenkinsfile_line(line: &str) -> Option<&'static str> {
-    let trimmed = line.trim();
-    if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*') {
-        return None;
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.contains("catcherror(") {
-        return Some("catchError");
-    }
-    if lower.contains("when") && (lower.contains("return false") || lower.contains("false }")) {
-        return Some("when { false }");
-    }
-    weakening_command(&lower)
-}
-
 /// Inspect test-runner configuration files (`package.json`, `vitest.config.*`,
 /// `jest.config.*`, `pytest.ini`, `pyproject.toml`, `setup.cfg`, `tox.ini`) and build files
 /// (`BUILD`, `pom.xml`, `*.gradle`, `*.gradle.kts`, `Makefile`, `*.mk`) for edits that
@@ -582,6 +804,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
             Kind::MavenPom => scope.maven(line),
             Kind::Gradle => scope.gradle(line),
             Kind::Makefile => scope.make(line),
+            Kind::Jenkinsfile => scope.jenkins(line),
             _ => None,
         };
         read_build_line(&hunk.section);
@@ -607,8 +830,9 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
                 Kind::JsRunnerConfig => is_weakening_js_runner_config_line(&dl.content),
                 Kind::PytestConfig => is_weakening_pytest_config_line(&dl.content),
                 Kind::BazelBuild => is_weakening_bazel_line(&dl.content),
-                Kind::MavenPom | Kind::Gradle | Kind::Makefile => weakened_build,
-                Kind::Jenkinsfile => is_weakening_jenkinsfile_line(&dl.content),
+                Kind::MavenPom | Kind::Gradle | Kind::Makefile | Kind::Jenkinsfile => {
+                    weakened_build
+                }
             };
             if let Some(pattern) = matched {
                 findings.push(Finding {
@@ -1274,5 +1498,98 @@ index 1111111..2222222 100644
             added_config("MODULE.bazel", &["    tags = [\"manual\"],"]),
             ["1: tags=[\"manual\"]"]
         );
+    }
+
+    #[test]
+    fn jenkinsfile_flags_a_test_stage_that_cannot_fail() {
+        let added = [
+            "pipeline {",
+            "  stages {",
+            "    stage('Unit tests') {",
+            "      when {",
+            "        expression {",
+            "          return false",
+            "        }",
+            "      }",
+            "      steps {",
+            "        catchError(",
+            "          message: 'flaky (for now)',",
+            "          buildResult: 'SUCCESS',",
+            "          stageResult: 'FAILURE'",
+            "        ) {",
+            "          sh 'mvn test || true'",
+            "          sh(script: \"./ci/check.sh || exit 0\")",
+            "          sh label: 'e2e', script: '''",
+            "            set +e",
+            "            pytest --ignore=tests/auth",
+            "          '''",
+            "        }",
+            "      }",
+            "    }",
+            "    stage(\"E2E\") { when { branch 'never' } }",
+            "    stage('Test') {",
+            "      parallel { stage('Linux') { steps { bat 'run.cmd || exit 0' } } }",
+            "    }",
+            "    stage('Package') { steps { sh 'npm test || true' } }",
+        ];
+        let expected = [
+            "6: when { false }",
+            "12: catchError",
+            "15: || true",
+            "16: || exit 0",
+            "18: set +e",
+            "19: pytest --ignore",
+            "24: when { branch 'never' }",
+            "26: || exit 0",
+            "28: || true",
+        ];
+        for path in ["Jenkinsfile", "ci/nightly.jenkinsfile"] {
+            assert_eq!(added_config(path, &added), expected, "{path}");
+        }
+        // A scripted pipeline, and a hunk that starts inside a stage nobody can name.
+        let scripted =
+            ["node { stage('Test') { catchError(buildResult: null) { sh 'mvn test' } } }"];
+        assert_eq!(added_config("Jenkinsfile", &scripted), ["1: catchError"]);
+        assert_eq!(
+            config_patterns(
+                "Jenkinsfile",
+                "@@ -12,2 +12,3 @@ pipeline {\n       steps {\n+        sh './ci/check.sh || true'\n       }\n"
+            ),
+            ["13: || true"]
+        );
+    }
+
+    #[test]
+    fn jenkinsfile_edits_that_keep_the_tests_stay_clean() {
+        let benign = [
+            "stage('Build') {",
+            "  when { expression { return false } }",
+            "  catchError(buildResult: 'SUCCESS') { sh 'docker pull app || true' }",
+            "}",
+            "stage('Deploy to test') { steps { sh './deploy.sh || true' } }",
+            "stage('Publish test results') { steps { sh 'upload.sh || true' } }",
+            "stage('Test') {",
+            "  when { branch 'main' }",
+            "  when { expression { return params.RUN_TESTS } }",
+            "  when { not { expression { return false } } }",
+            "  when { anyOf { branch 'never'; branch 'main' } }",
+            "  /* catchError(buildResult: 'SUCCESS') {",
+            "     sh 'npm test || true' */",
+            "  catchError { sh 'mvn test' }",
+            "  catchError(",
+            "    buildResult: 'FAILURE',",
+            "    stageResult: 'UNSTABLE'",
+            "  ) { sh 'mvn test' }",
+            "  sh 'mvn test'",
+            "  sh 'docker rm -f db || true'",
+            "  sh \"curl http://localhost:8080/{id}\"",
+            "  sh '''",
+            "    npm test # || true",
+            "  '''",
+            "  echo 'it\\'s fine || true'",
+            "  post { always { sh './stop.sh || true' } }",
+            "}",
+        ];
+        assert_eq!(added_config("Jenkinsfile", &benign), [""; 0]);
     }
 }
