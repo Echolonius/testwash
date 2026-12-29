@@ -657,6 +657,44 @@ index 1111111..2222222 100644
     }
 
     #[test]
+    fn accepts_matches_with_distinct_equality_operands() {
+        for source in [
+            "debug_assert!(matches!(item, Some(v) if v == expected))",
+            "assert!(matches!(result, Err(code) if code != ignored));",
+            "assert!(matches!(read_pair(), (Some(a), Some(b)) if a == normalize(b)))",
+            "debug_assert!(
+                matches!(
+                    decode(input),
+                    Ok(Some(value))
+                        if value.len() != limit
+                )
+            );",
+        ] {
+            assert!(
+                is_equality_matches_assert(&normalize_ws(source)),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_matches_with_wildcards_or_ineffective_guards() {
+        for source in [
+            "assert!(matches!(item, _ if actual == expected))",
+            "debug_assert!(matches!(item, _ if actual != ignored))",
+            "assert!(matches!(item, Some(v) if v == v))",
+            "assert!(matches!(item, Some(v) if v.len() != v .len()))",
+            "assert!(matches!(item, Some(value) if value.is_empty()))",
+            "assert!(matches!(item, Some(_)))",
+        ] {
+            assert!(
+                !is_equality_matches_assert(&normalize_ws(source)),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn matches_with_equality_guard_preserves_strength_and_pairs_nearest_line() {
         let refactor_diff = "\
 diff --git a/src/framing_tests.rs b/src/framing_tests.rs
