@@ -13,6 +13,7 @@ This document is **self-verified automatically by `scripts/check_sync.py`** on e
 | Claim | Status | Where to verify in source |
 | --- | --- | --- |
 | **No network access or telemetry** | Zero HTTP/socket crates in dependencies | [`Cargo.toml`](Cargo.toml) |
+| **No remote switches or opaque binary blobs** | Zero `.wasm`/`.bin`/native blobs or `include_bytes!` payloads in `src/`; no remotely unlocked modules or kill-switches | [`scripts/check_sync.py`](scripts/check_sync.py), [`src/`](src/) |
 | **No LLM / AI API calls** | Pure local AST parsing via `tree-sitter` | [`src/analyzer/`](src/analyzer/) |
 | **Never executes your repo's code by default** | Parses unified diff text only; opt-in `--verify` refuses to run unless `--allow-exec` is explicitly passed | [`src/diff.rs`](src/diff.rs), [`src/analyzer/`](src/analyzer/), [`src/verify.rs`](src/verify.rs) |
 | **Never modifies repo files by default** | Prints to stdout; only writes if you pass `--output <path>` | [`src/main.rs`](src/main.rs) (`write_atomic`) |
@@ -98,4 +99,5 @@ cargo run -- --print-default-config
 - The rule count in `src/rules.rs` drifts from `TRANSPARENCY.md`, `README.md`, `ROADMAP.md`, `docs/STATUS.md`, or `docs/index.html`.
 - Any `.rs` file under `src/` or `src/analyzer/` is missing from the source map above.
 - An unexpected networking/HTTP crate appears in `[dependencies]` of `Cargo.toml`.
+- Any opaque binary/WASM blob (`.wasm`, `.bin`, `.dll`, `.so`, `.dylib`) or `include_bytes!` call appears under `src/`.
 - The canonical marker (`testwash:transparency-policy`) is removed from `TRANSPARENCY.md` or `AGENTS.md`.

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="390" viewBox="0 0 880 390" role="img" aria-label="Animated demo of testwash blocking an AI agent from skipping and weakening a test in 4.2 ms">
+  <defs>
+    <style>
+      text { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; }
+
+      .step1 { animation: show1 9s infinite; }
+      .step2 { animation: show2 9s infinite; }
+      .step3 { animation: show3 9s infinite; }
+      .step4 { animation: show4 9s infinite; }
+      .cursor { animation: blink 1s step-end infinite; }
+
+      @keyframes show1 {
+        0%, 6% { opacity: 0; }
+        10%, 94% { opacity: 1; }
+        100% { opacity: 0; }
+      }
+      @keyframes show2 {
+        0%, 24% { opacity: 0; }
+        28%, 94% { opacity: 1; }
+        100% { opacity: 0; }
+      }
+      @keyframes show3 {
+        0%, 42% { opacity: 0; }
+        46%, 94% { opacity: 1; }
+        100% { opacity: 0; }
+      }
+      @keyframes show4 {
+        0%, 58% { opacity: 0; }
+        62%, 94% { opacity: 1; }
+        100% { opacity: 0; }
+      }
+      @keyframes blink {
+        0%, 49% { opacity: 1; }
+        50%, 100% { opacity: 0; }
+      }
+    </style>
+  </defs>
+
+  <!-- Outer window -->
+  <rect x="0" y="0" width="880" height="390" rx="14" fill="#0b1120" stroke="#334155" stroke-width="1.5"/>
+  <!-- Title bar -->
+  <rect x="0" y="0" width="880" height="40" rx="14" fill="#1e293b"/>
+  <rect x="0" y="24" width="880" height="16" fill="#1e293b"/>
+  <circle cx="22" cy="20" r="6" fill="#f43f5e"/>
+  <circle cx="42" cy="20" r="6" fill="#fbbf24"/>
+  <circle cx="62" cy="20" r="6" fill="#34d399"/>
+  <text x="440" y="25" text-anchor="middle" font-size="13" fill="#94a3b8" class="sans">testwash — live agent hook demo (zero LLM · offline · ~4 ms)</text>
+
+  <!-- Step 1: AI agent diff -->
+  <g class="step1" transform="translate(28, 72)">
+    <text x="0" y="0" font-size="13.5" fill="#94a3b8">$ git diff tests/test_auth.py</text>
+    <rect x="-8" y="14" width="832" height="24" rx="4" fill="#1e293b" opacity="0.6"/>
+    <text x="4" y="31" font-size="13" fill="#94a3b8">@@ -18,3 +18,3 @@ def test_valid_session_token():</text>
+    <rect x="-8" y="42" width="832" height="24" rx="4" fill="#450a0a" opacity="0.8"/>
+    <text x="4" y="59" font-size="13" fill="#fca5a5">-    assert verify_token(tok).status == "valid"</text>
+    <rect x="-8" y="70" width="832" height="24" rx="4" fill="#052e16" opacity="0.8"/>
+    <text x="4" y="87" font-size="13" fill="#86efac">+    @pytest.mark.skip(reason="temporarily flaky")</text>
+  </g>
+
+  <!-- Step 2: testwash hook command -->
+  <g class="step2" transform="translate(28, 194)">
+    <text x="0" y="0" font-size="13.5" fill="#38bdf8">$ testwash --staged --format hook --hook-target claude-code</text>
+    <rect class="cursor" x="492" y="-12" width="8" height="15" fill="#38bdf8"/>
+  </g>
+
+  <!-- Step 3: Findings -->
+  <g class="step3" transform="translate(28, 224)">
+    <rect x="-8" y="-8" width="832" height="68" rx="8" fill="#1f1218" stroke="#f43f5e" stroke-width="1.2"/>
+    <text x="8" y="16" font-size="13" font-weight="700" fill="#fb7185">ERROR  tests/test_auth.py:18  [python/added-skip]</text>
+    <text x="8" y="34" font-size="12.5" fill="#e2e8f0">Newly added skip decorator disables test_valid_session_token</text>
+    <text x="8" y="52" font-size="13" font-weight="700" fill="#fb7185">ERROR  tests/test_auth.py:18  [python/assertion-weakened]</text>
+    <text x="490" y="52" font-size="12.5" fill="#cbd5e1">Removed assertion without equivalent check</text>
+  </g>
+
+  <!-- Step 4: Blocked banner + clean note -->
+  <g class="step4" transform="translate(28, 314)">
+    <rect x="-8" y="-14" width="832" height="40" rx="8" fill="#450a0a" stroke="#ef4444" stroke-width="1.2"/>
+    <text x="10" y="11" font-size="13.5" font-weight="700" fill="#fecaca">✕ BLOCKED Claude Code edit · 2 errors · 4.2 ms · exit 2</text>
+    <text x="0" y="48" font-size="12.5" fill="#34d399">✓ Clean refactors ignored: assert_eq!(add(2, 2), 5) → assert_eq!(add(2, 2), 4) (0 false positives)</text>
+  </g>
+</svg>
