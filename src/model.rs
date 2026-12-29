@@ -15,6 +15,7 @@ pub enum Language {
     Php,
     Cpp,
     Kotlin,
+    Swift,
     Yaml,
 }
 
@@ -37,6 +38,8 @@ impl Language {
             Some(Self::Cpp)
         } else if lower.ends_with(".kt") || lower.ends_with(".kts") {
             Some(Self::Kotlin)
+        } else if lower.ends_with(".swift") {
+            Some(Self::Swift)
         } else if lower.ends_with(".yml") || lower.ends_with(".yaml") {
             Some(Self::Yaml)
         } else if lower.ends_with(".py") || lower.ends_with(".pyi") {
@@ -70,6 +73,7 @@ impl Language {
             Self::Php => "php",
             Self::Cpp => "cpp",
             Self::Kotlin => "kotlin",
+            Self::Swift => "swift",
             Self::Yaml => "yaml",
         }
     }

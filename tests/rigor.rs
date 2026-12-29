@@ -2284,7 +2284,7 @@ deleted file mode 100644
         r.findings
     );
     assert_eq!(
-        count("diff/test-file-deleted", "Tests/AppTests/AppTests.swift"),
+        count("swift/deleted-test", "Tests/AppTests/AppTests.swift"),
         1,
         "got {:?}",
         r.findings

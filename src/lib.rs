@@ -686,12 +686,12 @@ index 1111111..2222222 100644
         let swift_skips: Vec<_> = report
             .findings
             .iter()
-            .filter(|f| f.rule_id == "diff/added-skip")
+            .filter(|f| f.rule_id == "swift/added-skip")
             .collect();
         assert_eq!(
             swift_skips.len(),
             1,
-            "expected swift heuristic skip: {swift_skips:?}"
+            "expected swift AST skip: {swift_skips:?}"
         );
     }
 

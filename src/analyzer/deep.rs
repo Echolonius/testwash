@@ -147,7 +147,12 @@ fn is_empty_test_body_line(lang: Language, line: &str, following_lines: &[DiffLi
             }
             false
         }
-        Language::Java | Language::CSharp | Language::Php | Language::Cpp | Language::Kotlin => {
+        Language::Java
+        | Language::CSharp
+        | Language::Php
+        | Language::Cpp
+        | Language::Kotlin
+        | Language::Swift => {
             (t.ends_with("{}") || t.ends_with("{ }"))
                 && (t.contains("void ")
                     || t.contains("Task ")
@@ -237,7 +242,7 @@ fn is_early_exit_bypass_line(lang: Language, line: &str) -> bool {
             contains_call("std::process::exit(0)") || contains_call("process::exit(0)")
         }
         Language::Go => contains_call("os.Exit(0)"),
-        Language::Java | Language::Kotlin => contains_call("System.exit(0)"),
+        Language::Java | Language::Kotlin | Language::Swift => contains_call("System.exit(0)"),
         Language::CSharp => contains_call("Environment.Exit(0)"),
         Language::Ruby => contains_call("Kernel.exit(0)") || contains_call("exit(0)"),
         Language::Php => {
@@ -451,6 +456,7 @@ fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> 
         | Language::Tsx
         | Language::Java
         | Language::Kotlin
+        | Language::Swift
         | Language::CSharp
         | Language::Php
         | Language::Cpp => cond
@@ -552,6 +558,7 @@ fn dead_guard_or_swallow_reason(
             | Language::Tsx
             | Language::Java
             | Language::Kotlin
+            | Language::Swift
             | Language::CSharp
             | Language::Php
             | Language::Cpp => {
