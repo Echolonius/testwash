@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "testwash --staged --format hook --hook-target gemini --fail-on-truncated"
+          }
+        ]
+      }
+    ]
+  }
+}
