@@ -255,7 +255,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "ci/workflow-weakened",
         name: "CiWorkflowWeakened",
-        short_description: "GitHub Actions workflow added continue-on-error: true or || true",
+        short_description: "CI config added a setting or command that lets tests fail or be skipped (e.g., continue-on-error: true, || true)",
         default_severity: Severity::Warning,
     },
     RuleMeta {

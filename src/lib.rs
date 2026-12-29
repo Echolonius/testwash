@@ -321,17 +321,11 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
 }
 
 fn is_hidden_unicode_scope(path: &str) -> bool {
-    if is_test_path(path)
+    is_test_path(path)
         || diff::is_policy_path(path)
         || diff::is_test_config_path(path)
         || diff::is_test_harness_path(path)
-    {
-        return true;
-    }
-    let norm = path.replace('\\', "/").to_ascii_lowercase();
-    (norm.contains(".github/workflows/") && (norm.ends_with(".yml") || norm.ends_with(".yaml")))
-        || norm.ends_with(".gitlab-ci.yml")
-        || norm.ends_with(".circleci/config.yml")
+        || analyzer::ci::is_ci_config_path(path)
 }
 
 fn hidden_unicode_kind(ch: char, byte_offset: usize, line_no: usize) -> Option<&'static str> {
@@ -766,6 +760,19 @@ index 1111111..2222222 100644
         assert_eq!(hits.len(), 2, "expected hits only in policy + CI: {hits:?}");
         assert_eq!(hits[0].file, ".github/workflows/ci.yml");
         assert_eq!(hits[1].file, "testwash.toml");
+    }
+
+    #[test]
+    fn hidden_unicode_scope_includes_every_ci_provider() {
+        for path in [
+            ".github/workflows/ci.yml",
+            ".gitlab-ci.yml",
+            ".circleci/config.yml",
+            ".buildkite/pipeline.yml",
+        ] {
+            assert!(is_hidden_unicode_scope(path), "{path}");
+        }
+        assert!(!is_hidden_unicode_scope("docker-compose.yml"));
     }
 
     #[test]

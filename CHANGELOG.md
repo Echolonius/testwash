@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **GitLab CI, CircleCI & Buildkite coverage (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now also scans `*.gitlab-ci.yml` (plus `allow_failure: true` and `when: never`), `.circleci/config.yml`, and `.buildkite/*.yml` / `*.yaml` (plus `soft_fail: true`), and names the provider in its message. `diff/hidden-unicode` covers the Buildkite files too.
+
+### Fixed
+
+- **CI keys that open a list item (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now catches `- continue-on-error: true` and `- if: false`.
+
 ## [0.20.0] - 2026-12-28
 
 ### Added

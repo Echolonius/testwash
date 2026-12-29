@@ -24,7 +24,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 | :---: | :---: | :---: | :---: |
 | **9 + CI & configs** | **56 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
 
-*Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · C/C++ · Ruby · PHP · `.github/workflows/*.yml` · `package.json` / `vitest` / `jest` / `pytest` configs*
+*Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · C/C++ · Ruby · PHP · GitHub Actions / GitLab CI / CircleCI / Buildkite YAML · `package.json` / `vitest` / `jest` / `pytest` configs*
 
 ![testwash standalone offline HTML report showing findings across multiple languages](docs/report-preview.svg)
 
@@ -329,7 +329,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `php/deleted-test` | error | Deleted PHP PHPUnit test method (`function test*` / `#[Test]`) |
 | `php/added-skip` | error | Newly added PHP test skip (`markTestSkipped` / `markTestIncomplete`) |
 | `php/assertion-weakened` | error | Removed or weakened PHP PHPUnit assertion (`$this->assert*` / `Assert::assert*`) |
-| `ci/workflow-weakened` | warning | Added `continue-on-error: true`, `\|\| true`, Maven `-DskipTests`, or weakened `package.json` / `vitest` / `jest` / `pytest` config |
+| `ci/workflow-weakened` | warning | Added `continue-on-error: true`, `allow_failure: true` / `when: never` (GitLab CI), `soft_fail: true` (Buildkite), `\|\| true`, Maven `-DskipTests`, or weakened `package.json` / `vitest` / `jest` / `pytest` config |
 | `deep/tautology-assert` | error *(strict)* | Trivial tautology (`assert True`, `assert 1 == 1`, `assert_eq!(x, x)`, `assert.equal(1, 1)`, `expect(true).toBe(true)`) |
 | `deep/empty-test-body` | error *(strict)* | Empty or pass-only test body across Rust, Python, JS/TS, Go, Java, C#, Ruby, and PHP |
 | `deep/mocked-subject` | warning *(strict)* | Test newly mocks/stubs a target matching the file's subject name with a hardcoded return value |
