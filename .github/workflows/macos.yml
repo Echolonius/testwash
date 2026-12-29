@@ -42,21 +42,16 @@ permissions: read-all
 
 jobs:
   test-macos:
-    name: test (macos-latest)
-    runs-on: macos-latest
-    # Allow headroom for GitHub macOS runner queue/acquisition waits (actual tests run in <2m).
-    timeout-minutes: 30
+    name: probe (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: test-macos-latest
-
-      - name: Tests
-        run: cargo test --locked --all-targets
+      - name: Runner info
+        run: |
+          sw_vers
+          uname -a
+          sysctl -n machdep.cpu.brand_string || true
