@@ -9,7 +9,8 @@ permissions: read-all
 
 jobs:
   build:
-    # Allow headroom for GitHub macos-latest runner queue/acquisition waits.
+    # Allow headroom for cross-platform release builds (macos-15-intel avoids
+    # arm64 queue timeouts and retired macos-14 while still cross-compiling arm64).
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -23,7 +24,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             asset: testwash-linux-aarch64
             archive: tar.gz
-          - os: macos-14
+          - os: macos-15-intel
             target: aarch64-apple-darwin
             asset: testwash-macos-arm64
             archive: tar.gz

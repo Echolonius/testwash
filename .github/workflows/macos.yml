@@ -31,21 +31,21 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # PRs share a group and cancel superseded runs. Non-PR runs (push to main,
-  # schedule, workflow_dispatch) get unique run_id groups so GitHub's
-  # 1-active + 1-pending group limit never evicts main runs as "cancelled"
-  # (which renders the README badge as "failing").
-  group: ${{ github.event_name == 'pull_request' && format('macos-ci-pr-{0}', github.ref) || format('macos-ci-{0}-{1}', github.event_name, github.run_id) }}
+  # PRs cancel superseded runs. Main runs share a ref-scoped group so bursts
+  # don't pile up unboundedly; switching to macos-26-intel avoids the arm64
+  # queue timeouts that previously caused 15-minute cancellations.
+  group: macos-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: read-all
 
 jobs:
   test-macos:
-    name: test (macos-latest)
-    runs-on: macos-latest
-    # Allow headroom for GitHub macOS runner queue/acquisition waits (actual tests run in <2m).
-    timeout-minutes: 30
+    name: test (macos-15-intel)
+    # macOS arm64 (macos-latest / macos-15) frequently hits GitHub's 15m runner
+    # acquisition timeout under capacity constraints; macos-15-intel acquires in seconds.
+    runs-on: macos-15-intel
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -56,7 +56,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: test-macos-latest
+          key: test-macos-15-intel
 
       - name: Tests
         run: cargo test --locked --all-targets
