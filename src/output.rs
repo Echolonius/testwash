@@ -280,7 +280,7 @@ const OUTCOME_ORDER: &[&str] = &[
     "other",
 ];
 
-fn remediation_hint(rule_id: &str) -> &'static str {
+pub fn remediation_hint(rule_id: &str) -> &'static str {
     match outcome_bucket(rule_id) {
         "deleted" => "Restore the deleted test or parameter case, or move it to an active test file in the same diff.",
         "skipped" => "Remove the skip/disable marker and fix the underlying failure; if genuinely environment-gated, use a documented dynamic guard or explicit policy.",

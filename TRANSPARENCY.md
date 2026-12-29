@@ -87,7 +87,7 @@ cargo run -- --print-default-config
 ## Known Limitations (Honest Scope)
 
 - `testwash` is a **static diff guardrail**, not a test runner or security scanner. It does not execute your tests or prove runtime correctness.
-- Cross-file JS/TS variable-alias tracking is not resolved across imports (single-file aliases like `const s = it.skip; s(...)` are caught in v0.4.0).
+- Diff-only cross-file alias tracking (`src/analyzer/aliases.rs`) catches skip helpers added in the same PR diff; unchanged helper definitions outside the diff are not read from disk.
 - Non-trivial assertion rewrites (e.g., `assert x == 1` → `assert x > 0`) are reported as removed assertions rather than paired weakenings.
 - Legitimate changes (such as cross-platform `skipif` with a clear reason, or removing a test for a deleted feature) may still raise a warning for human review.
 

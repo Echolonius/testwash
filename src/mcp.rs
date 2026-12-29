@@ -106,8 +106,20 @@ fn handle_tool_call(params: &Value) -> std::result::Result<Value, (i32, String)>
             }
             let report = analyze_diff_with_config(diff, &cfg)
                 .map_err(|e| (-32603, format!("analysis error: {e:#}")))?;
+            let mut payload = serde_json::to_value(&report).map_err(|e| (-32603, e.to_string()))?;
+            if let Some(arr) = payload.get_mut("findings").and_then(Value::as_array_mut) {
+                for f in arr {
+                    let hint = {
+                        let rule_id = f.get("rule_id").and_then(Value::as_str).unwrap_or("");
+                        crate::output::remediation_hint(rule_id)
+                    };
+                    if let Some(obj) = f.as_object_mut() {
+                        obj.insert("remediation".to_string(), json!(hint));
+                    }
+                }
+            }
             let text =
-                serde_json::to_string_pretty(&report).map_err(|e| (-32603, e.to_string()))?;
+                serde_json::to_string_pretty(&payload).map_err(|e| (-32603, e.to_string()))?;
             Ok(json!({
                 "content": [{ "type": "text", "text": text }],
                 "isError": false
@@ -297,5 +309,26 @@ mod tests {
         assert_eq!(lines[0]["result"], json!({}));
         assert_eq!(lines[1]["error"]["code"], -32700);
         assert!(lines[1]["id"].is_null());
+    }
+
+    #[test]
+    fn mcp_check_diff_includes_remediation_hints() {
+        let diff = "diff --git a/tests/a.rs b/tests/a.rs\n--- a/tests/a.rs\n+++ b/tests/a.rs\n@@ -1,2 +1,3 @@\n+#[ignore]\n #[test]\n fn t() {}\n";
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": {
+                "name": "check_diff",
+                "arguments": { "diff": diff }
+            }
+        });
+        let resp = handle_mcp_request(&req.to_string()).unwrap();
+        let text = resp["result"]["content"][0]["text"].as_str().unwrap();
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        let hint = parsed["findings"][0]["remediation"]
+            .as_str()
+            .expect("remediation hint in MCP check_diff output");
+        assert!(hint.contains("skip/disable"), "unexpected hint: {hint}");
     }
 }

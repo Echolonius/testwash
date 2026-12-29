@@ -22,7 +22,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 | Languages & Configs | Rules | Median Latency | Runtime Footprint |
 | :---: | :---: | :---: | :---: |
-| **9 + CI & configs** | **62 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
+| **11 + CI & configs** | **62 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
 
 *Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · C/C++ · Ruby · PHP · GitHub Actions / GitLab CI / CircleCI / Buildkite / Azure Pipelines / Bitbucket Pipelines / Drone / Travis CI / Woodpecker YAML · `package.json` / `vitest` / `jest` / `pytest` configs*
 
@@ -158,7 +158,7 @@ The failure modes `testwash` gates are directly documented in recent coding-agen
 
 | Tool | Diff-aware AST test integrity | Languages | LLM / API key | Runtime | Typical latency |
 | --- | :---: | --- | :---: | --- | --- |
-| **`testwash`** | **Yes** (skips, deletes, weakened asserts, tautologies, CI/policy tamper) | **8 + CI & configs** | **None** | Single Rust binary (`tree-sitter`) | **~4.4 ms p50** |
+| **`testwash`** | **Yes** (skips, deletes, weakened asserts, tautologies, CI/policy tamper) | **11 + CI & configs** | **None** | Single Rust binary (`tree-sitter`) | **~4.4 ms p50** |
 | Code coverage | No (measures executed lines, not assertion strength or skips) | Any | None | Instrumentation | Varies |
 | `git diff` / manual review | Manual (easy to miss in large refactors or high-volume PRs) | Any | None | `git` | Human time |
 | LLM PR review | Non-deterministic (better for semantic intent, can drift/hallucinate) | Any | API key / tokens | Cloud or local LLM | Seconds–minutes |
@@ -299,7 +299,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 ## Rules (62)
 
 <details>
-<summary><b>View all 56 rules across 9 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
+<summary><b>View all 62 rules across 11 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
 
 | Rule ID | Severity | What it catches |
 | --- | --- | --- |
@@ -459,7 +459,7 @@ See [`docs/HOOKS.md`](docs/HOOKS.md) for **Cursor**, **GitHub Copilot**, and **A
 
 ## Known Limitations
 
-- Cross-file/import JS/TS variable alias tracking is not yet resolved across files (single-file aliases like `const s = it.skip; s(...)` are caught).
+- Diff-only cross-file alias tracking (`src/analyzer/aliases.rs`) catches skip helpers defined and used within the same PR diff, but unchanged pre-existing helper definitions outside the diff are not loaded from disk.
 - Non-trivial assertion weakenings (e.g. `assert x == 1` → `assert x > 0` or `expect(x).toBe(1)` → `toBeGreaterThan(0)`) are reported as removed assertions rather than paired weakenings.
 - Repo-specific dynamic skip registries (e.g., Django's `django_test_skips` dict) are not parsed as skip annotations.
 - `testwash` is a static diff guardrail — it complements, rather than replaces, running your test suite.
