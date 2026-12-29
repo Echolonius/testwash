@@ -917,6 +917,90 @@ fn cli_diff_file_handles_empty_bom_crlf_and_missing() {
 }
 
 #[test]
+fn cli_config_ref_pins_base_config_against_pr_tampering() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    let run_git = |args: &[&str]| {
+        let st = std::process::Command::new("git")
+            .current_dir(repo)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .status()
+            .unwrap();
+        assert!(st.success(), "git {args:?} failed");
+    };
+
+    run_git(&["init", "-b", "main"]);
+    std::fs::write(repo.join("testwash.toml"), "fail_on = \"error\"\n").unwrap();
+    std::fs::create_dir_all(repo.join("tests")).unwrap();
+    std::fs::write(repo.join("tests/a.rs"), "#[test]\nfn t() {}\n").unwrap();
+    run_git(&["add", "."]);
+    run_git(&["commit", "-m", "base"]);
+
+    // PR commit tries to disable rust/added-ignore in testwash.toml while adding #[ignore]
+    std::fs::write(
+        repo.join("testwash.toml"),
+        "fail_on = \"error\"\n[rules]\n\"rust/added-ignore\" = \"off\"\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("tests/a.rs"), "#[ignore]\n#[test]\nfn t() {}\n").unwrap();
+    run_git(&["add", "."]);
+    run_git(&["commit", "-m", "tamper"]);
+
+    let pinned = Command::cargo_bin("testwash")
+        .unwrap()
+        .current_dir(repo)
+        .args([
+            "--base",
+            "HEAD~1",
+            "--head",
+            "HEAD",
+            "--config-ref",
+            "HEAD~1",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        pinned.status.code(),
+        Some(1),
+        "stderr={}",
+        String::from_utf8_lossy(&pinned.stderr)
+    );
+    let report: Value = serde_json::from_slice(&pinned.stdout).unwrap();
+    let rules: Vec<&str> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["rule_id"].as_str())
+        .collect();
+    assert!(
+        rules.contains(&"rust/added-ignore"),
+        "pinned base config should still flag rust/added-ignore, got: {rules:?}"
+    );
+
+    // Invalid ref fails closed with exit 2
+    let bad = Command::cargo_bin("testwash")
+        .unwrap()
+        .current_dir(repo)
+        .args([
+            "--base",
+            "HEAD~1",
+            "--head",
+            "HEAD",
+            "--config-ref",
+            "nonexistent-ref-xyz",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
 fn cli_mcp_stdio_round_trip_explain_rule_and_baseline() {
     let dir = tempfile::tempdir().unwrap();
     let diff = "diff --git a/tests/a.rs b/tests/a.rs\n--- a/tests/a.rs\n+++ b/tests/a.rs\n@@ -1,2 +1,3 @@\n+#[ignore]\n #[test]\n fn t() {}\n";

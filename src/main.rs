@@ -166,6 +166,10 @@ struct Cli {
     #[arg(long, value_name = "PATH", conflicts_with = "no_config")]
     config: Option<PathBuf>,
 
+    /// Load testwash.toml / .testwash.toml from a trusted git revision (e.g. origin/main) instead of the working tree
+    #[arg(long, value_name = "REV", conflicts_with_all = ["config", "no_config"])]
+    config_ref: Option<String>,
+
     /// Ignore ./testwash.toml even if it exists
     #[arg(long)]
     no_config: bool,
@@ -243,9 +247,47 @@ struct Cli {
     runner: Option<String>,
 }
 
+fn load_config_from_git_ref(rev: &str) -> Result<Config> {
+    if rev.is_empty() {
+        bail!("invalid --config-ref revision: revision cannot be empty");
+    }
+    if rev.starts_with('-') {
+        bail!("invalid --config-ref revision `{rev}`: revisions cannot start with '-'");
+    }
+    // Verify the revision itself exists before checking config file paths.
+    let verify = Command::new("git")
+        .args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{rev}^{{commit}}"),
+        ])
+        .output()
+        .context("failed to run git to verify --config-ref")?;
+    if !verify.status.success() {
+        bail!("invalid --config-ref revision `{rev}`: commit not found");
+    }
+    for name in ["testwash.toml", ".testwash.toml"] {
+        let spec = format!("{rev}:{name}");
+        let out = Command::new("git")
+            .args(["show", &spec])
+            .output()
+            .with_context(|| format!("failed to run git show {spec}"))?;
+        if out.status.success() {
+            let text = std::str::from_utf8(&out.stdout)
+                .with_context(|| format!("`{spec}` is not valid UTF-8"))?;
+            return Config::from_toml_str(text)
+                .with_context(|| format!("invalid config in `{spec}`"));
+        }
+    }
+    Ok(Config::default())
+}
+
 fn load_and_merge_config(cli: &Cli) -> Result<Config> {
     let mut cfg = if cli.no_config {
         Config::default()
+    } else if let Some(rev) = cli.config_ref.as_deref() {
+        load_config_from_git_ref(rev)?
     } else if let Some(path) = cli.config.as_deref() {
         Config::from_file(path)?
     } else {
