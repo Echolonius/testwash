@@ -1,0 +1,5 @@
+it("computes total", () => {
+  expect(
+    total(2, 3),
+  ).toBe(5);
+});
