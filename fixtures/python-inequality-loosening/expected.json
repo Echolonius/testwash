@@ -1,0 +1,1 @@
+{"path": "tests/test_shipping.py", "rule_ids": ["deep/inequality-loosening", "python/assertion-weakened"]}
