@@ -756,6 +756,48 @@ mod tests {
     }
 
     #[test]
+    fn every_builtin_rule_has_a_named_outcome() {
+        for rule in crate::rules::RULES {
+            let bucket = outcome_bucket(rule.id);
+            assert!(
+                bucket != "other" && super::OUTCOME_ORDER.contains(&bucket),
+                "{} has no named outcome: {bucket}",
+                rule.id
+            );
+        }
+    }
+
+    #[test]
+    fn clean_reports_omit_the_outcome_inventory() {
+        let report = analyze_diff("").expect("analyze empty diff");
+        assert!(format_outcome_summary(&report.findings).is_empty());
+        let md = render(&report, OutputFormat::Markdown).expect("render clean report");
+        assert!(!md.contains("**Test changes by outcome:**"));
+    }
+
+    #[test]
+    fn custom_outcomes_are_counted_after_named_outcomes_in_any_order() {
+        let finding = |id: &str| Finding {
+            rule_id: id.into(),
+            severity: Severity::Warning,
+            language: Language::Python,
+            file: "tests/test_views.py".into(),
+            line: 1,
+            message: "test change".into(),
+            evidence: String::new(),
+        };
+        let mut findings = [
+            finding("custom/django-skip"),
+            finding("python/added-skip"),
+            finding("custom/local-marker"),
+        ];
+        assert_eq!(outcome_bucket("custom/django-skip"), "other");
+        assert_eq!(format_outcome_summary(&findings), "1 skipped · 2 other");
+        findings.reverse();
+        assert_eq!(format_outcome_summary(&findings), "1 skipped · 2 other");
+    }
+
+    #[test]
     fn outcome_buckets_group_all_categories_deterministically() {
         assert_eq!(outcome_bucket("rust/deleted-test"), "deleted");
         assert_eq!(outcome_bucket("diff/test-file-renamed"), "deleted");
