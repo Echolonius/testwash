@@ -9,8 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Kotlin on par with Java, and Kotest (`src/analyzer/kotlin.rs`):** `kotlin/deleted-test` now flags a deleted Kotest test (`test("...")`, `it`, `should`, `then`, `scenario`, `"..." { }`) (#211) and a test that stays with fewer cases of `@ValueSource`, `@CsvSource`, `@NullSource` or `@EmptySource` (#212). `kotlin/added-skip` flags `xtest`, `xit`, `xcontext` and their siblings, a `!` before a Kotest name and `.config(enabled = false)` (#211), and `@DisabledOnOs`, `@EnabledIf` and the other JUnit conditions as warnings (#214). `kotlin/assertion-weakened` flags a weakened AssertK, AssertJ or Truth chain, and MockK's `verify(exactly = n) { }` that becomes `verify { }` (#213).
 - **Lost cases of parameterized tests in Python, JS/TS, Go and PHP (`src/analyzer/cases.rs`):** `deleted-test` now flags a test that stays with fewer cases of `@pytest.mark.parametrize` (#219), `test.each([...])` / `it.each([...])` / `describe.each([...])` (#220), a Go table such as `tests := []struct{...}{...}` (#221) or `#[TestWith(...)]` (#222), also when the hunk shows only one end of the list. An edited case, or a list that moves to a variable or a data provider, stays clean. An `.each` table on the line of `test.each(` that changes is no longer a deleted test.
 - **TeamCity, AppVeyor, Semaphore, Task and just (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now scans the Kotlin DSL under `.teamcity/` (`testFailure = false`, `nonZeroExitCode = false`, and `enabled = false` in a step that tests) (#224), `appveyor.yml` (`test: off`, `allow_failures`) (#225), `.semaphore/*.yml` (`skip` with `when: "true"`, `run` with `when: "false"`) (#226), and the test recipes of a `justfile` and test tasks of a `Taskfile.yml` (a `-` prefix, `ignore_error: true`) (#227), each also for `|| true` and the other shell bypasses. `diff/hidden-unicode` covers these files too.
+
+### Fixed
+
+- **Kotlin tests at the edge of a hunk (`src/analyzer/kotlin.rs`):** a test that only loses a line of its body, or whose `@Test` git aligns with that of a deleted neighbour, is no longer a `kotlin/deleted-test`, and a test moved to a file such as `src/commonTest/kotlin/SumTest.kt` cancels like one moved within `src/test/`.
 
 ## [0.23.1] - 2026-12-29
 
