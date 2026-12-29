@@ -566,6 +566,59 @@ fn extract_side_items(
     }
 }
 
+/// Canonicalize pure formatting differences (spaces adjacent to `(`, `)`, `,`
+/// and trailing commas before `)`) outside string literals so Prettier/ESLint
+/// multiline `expect(...)` reformats cancel identically.
+fn canonicalize_js_expect(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (i, &c) in chars.iter().enumerate() {
+        if let Some(q) = quote {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        if matches!(c, '\'' | '"' | '`') {
+            quote = Some(c);
+            out.push(c);
+            continue;
+        }
+        if c.is_whitespace() {
+            let prev = out.chars().last();
+            let next = chars[i + 1..]
+                .iter()
+                .find(|ch| !ch.is_whitespace())
+                .copied();
+            if matches!(prev, Some('(' | ',')) || matches!(next, Some(')' | ',')) {
+                continue;
+            }
+            if !matches!(prev, Some(' ')) {
+                out.push(' ');
+            }
+        } else if c == ',' {
+            let next = chars[i + 1..]
+                .iter()
+                .find(|ch| !ch.is_whitespace())
+                .copied();
+            if matches!(next, Some(')')) {
+                continue;
+            }
+            out.push(c);
+        } else {
+            out.push(c);
+        }
+    }
+    out.trim().to_string()
+}
+
 /// Extract the normalized subject inside `expect(<subject>).matcher(...)`.
 fn js_expect_subject(norm: &str) -> Option<&str> {
     let idx = norm.find("expect(")?;
@@ -667,7 +720,9 @@ pub fn analyze(file: &FileDiff, lang: Language) -> Result<FileAnalysis> {
         extract_side_items(&mut parser, &new_src, &new_map, &mut add);
     }
 
-    let (rem_left, add_left) = cancel_unchanged(rem.expects, add.expects, |e| e.norm.clone());
+    let (rem_left, add_left) = cancel_unchanged(rem.expects, add.expects, |e| {
+        canonicalize_js_expect(&e.norm)
+    });
     let mut strong_added_keys: Vec<(String, String, String)> = add_left
         .iter()
         .filter(|e| e.is_strong)
@@ -1162,5 +1217,11 @@ index 1111111..2222222 100644
  ];
 ";
         assert_eq!(findings_of_hunk(PATH, other_lists), [""; 0]);
+    }
+
+    #[test]
+    fn multiline_expect_reformat_with_trailing_comma_is_clean() {
+        let hunk = " it(\"computes total\", () => {\n-  expect(total(2, 3)).toBe(5);\n+  expect(\n+    total(2, 3),\n+  ).toBe(5);\n });\n";
+        assert_eq!(findings_of_hunk(PATH, hunk), [""; 0], "{hunk}");
     }
 }
