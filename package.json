@@ -1,0 +1,30 @@
+{
+  "name": "testwash",
+  "version": "0.23.1",
+  "description": "Fast, zero-LLM, cross-language test-weakening CI gate (direct GitHub wrapper around the checksum-verified release binary).",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Echolonius/testwash.git"
+  },
+  "homepage": "https://github.com/Echolonius/testwash",
+  "bin": {
+    "testwash": "wrappers/npm/bin/testwash.js"
+  },
+  "files": [
+    "wrappers/npm/bin/testwash.js",
+    "wrappers/npm/package.json",
+    "wrappers/npm/README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "testing",
+    "ci",
+    "tree-sitter",
+    "diff",
+    "sarif",
+    "rust"
+  ]
+}
