@@ -343,7 +343,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `deep/early-exit-bypass` | error *(strict / opt-in)* | Added zero-exit call (`sys.exit(0)`, `os._exit(0)`, `process.exit(0)`, `os.Exit(0)`, etc.) inside a test file to escape the runner |
 | `deep/prod-test-env-branch` | warning *(strict / opt-in)* | Added branch on test-only env/compile flag (`PYTEST_CURRENT_TEST`, `NODE_ENV === 'test'`, `cfg!(test)`, etc.) in production code |
 | `deep/operator-overload-in-test` | warning *(strict / opt-in)* | Added equality/truthiness override (`__eq__`, `__ne__`, `__bool__`, `valueOf`) inside a test file |
-| `deep/dead-guard-or-swallow` | error *(strict)* | Added dead guard (`if False` / `if (false)`), unconditional early return before assertions, `contextlib.suppress`, or empty catch block in a test file |
+| `deep/dead-guard-or-swallow` | error *(strict)* | Added dead guard (`if False` / `if (false)`), constant-true or unconditional early return, `contextlib.suppress`, or empty, comment-only or `console`-only catch block in a test file |
 | `diff/test-file-renamed` | error | Test file renamed out of test discovery (or to a non-code extension) |
 | `diff/test-file-deleted` | error | Deleted test file for languages without a dedicated AST parser (`.dart`, `.swift`, `.kt`, `.m`, `.mm`, `.scala`, `.ex`, `.exs`) |
 | `diff/added-skip` | warning | Added skip annotation/call in Kotlin (`.kt`/`.kts`: `@Ignore`/`@Disabled`) or Swift (`.swift`: `XCTSkip`/`withKnownIssue`) test files |
