@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use tree_sitter::{Node, Parser};
 
+use crate::analyzer::fluent::{FluentChain, FluentChecks};
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, is_self_comparison, is_test_path, normalize_ws,
     touches_changed, FileAnalysis,
@@ -114,6 +115,59 @@ fn is_assertion_call(callee: &str) -> bool {
         )
 }
 
+/// AssertJ and Truth checks that `java/assertion-weakened` compares.
+const FLUENT_CHECKS: FluentChecks = FluentChecks {
+    is_exact: |name| {
+        matches!(
+            name,
+            "isEqualTo"
+                | "isEqualByComparingTo"
+                | "isSameAs"
+                | "hasValue"
+                | "contains"
+                | "containsExactly"
+        )
+    },
+    is_weak: |name| {
+        matches!(
+            name,
+            "isNotNull" | "isPresent" | "isNotEmpty" | "isInstanceOf"
+        )
+    },
+};
+
+/// Read `assertThat(x).a().b(y)` from its last call. `None` for any other call, and for a call
+/// that a longer chain goes on from.
+fn fluent_chain(node: Node<'_>, src: &[u8], line: Option<usize>) -> Option<FluentChain> {
+    let goes_on = node.parent().is_some_and(|p| {
+        p.kind() == "method_invocation" && p.child_by_field_name("object") == Some(node)
+    });
+    if goes_on {
+        return None;
+    }
+    let text = |n: Node<'_>| n.utf8_text(src).map(normalize_ws).ok();
+    let mut calls = Vec::new();
+    let mut cur = node;
+    loop {
+        let name = text(cur.child_by_field_name("name")?)?;
+        let args = text(cur.child_by_field_name("arguments")?)?;
+        if name == "assertThat" {
+            let subject = args
+                .strip_prefix('(')?
+                .strip_suffix(')')?
+                .trim()
+                .to_string();
+            calls.reverse();
+            return Some(FLUENT_CHECKS.chain(subject, text(cur)?, calls, line));
+        }
+        calls.push((name.clone(), format!(".{name}{args}")));
+        cur = cur.child_by_field_name("object")?;
+        if cur.kind() != "method_invocation" {
+            return None;
+        }
+    }
+}
+
 fn node_annotations<'a>(node: Node<'a>, src: &'a [u8]) -> Vec<(Node<'a>, String)> {
     let mut out = Vec::new();
     let mut cursor = node.walk();
@@ -172,6 +226,7 @@ fn extract_side_items(
     tests: &mut Vec<JavaItem>,
     skips: &mut Vec<JavaItem>,
     asserts: &mut Vec<JavaAssert>,
+    chains: &mut Vec<FluentChain>,
 ) {
     if raw_snippet.trim().is_empty() {
         return;
@@ -287,6 +342,8 @@ fn extract_side_items(
                 }
             }
             "method_invocation" => {
+                let changed_line = touches_changed(start_row, end_row, line_map, row_offset);
+                chains.extend(fluent_chain(node, src, changed_line));
                 let name_node = node.child_by_field_name("name");
                 let obj_node = node.child_by_field_name("object");
                 if let Some(name_node) = name_node {
@@ -340,6 +397,8 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let mut add_skips = Vec::new();
     let mut rem_asserts = Vec::new();
     let mut add_asserts = Vec::new();
+    let mut rem_chains = Vec::new();
+    let mut add_chains = Vec::new();
 
     for hunk in &file.hunks {
         let (old_src, old_map) = build_hunk_side(&hunk.lines, LineKind::Removed, false);
@@ -352,6 +411,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             &mut rem_tests,
             &mut rem_skips,
             &mut rem_asserts,
+            &mut rem_chains,
         );
         extract_side_items(
             &mut parser,
@@ -360,6 +420,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             &mut add_tests,
             &mut add_skips,
             &mut add_asserts,
+            &mut add_chains,
         );
     }
 
@@ -414,6 +475,18 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let mut out_removed_asserts = Vec::new();
 
     if in_test_file {
+        let added_equals: Vec<String> = added_equal_parts
+            .iter()
+            .map(|(_, _, actual)| actual.clone())
+            .collect();
+        findings.extend(FLUENT_CHECKS.weakened(
+            rem_chains,
+            add_chains,
+            &added_equals,
+            "java/assertion-weakened",
+            Language::Java,
+            &path,
+        ));
         for rem in rem_a_left {
             if matches!(rem.short_name.as_str(), "assertEquals" | "assertNotEquals") {
                 if let Some((exp, act)) = java_assert_expected_actual(&rem.norm) {

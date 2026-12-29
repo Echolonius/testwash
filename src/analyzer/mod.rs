@@ -4,6 +4,7 @@ pub mod ci;
 mod cpp;
 mod csharp;
 pub mod deep;
+mod fluent;
 mod go;
 mod java;
 mod js;

@@ -1598,6 +1598,167 @@ index 1111111..2222222 100644
     assert_eq!(disabled.summary.total, 0, "got {:?}", disabled.findings);
 }
 
+/// Evidence of the `rule` findings when `old` lines inside a test method become `new` lines.
+fn weakened_evidence(path: &str, rule: &str, old: &str, new: &str) -> Vec<String> {
+    let (removed, added) = (old.lines().count(), new.lines().count());
+    let mut diff = format!(
+        "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -10,{} +10,{} @@\n         var x = load();\n",
+        removed + 2,
+        added + 2
+    );
+    for line in old.lines() {
+        diff.push_str(&format!("-        {line}\n"));
+    }
+    for line in new.lines() {
+        diff.push_str(&format!("+        {line}\n"));
+    }
+    diff.push_str("         close();\n");
+    analyze_diff(&diff)
+        .unwrap()
+        .findings
+        .into_iter()
+        .filter(|f| f.rule_id == rule)
+        .map(|f| f.evidence)
+        .collect()
+}
+
+#[test]
+fn java_assertj_value_check_weakened_to_presence_is_flagged() {
+    let hits = |old: &str, new: &str| {
+        weakened_evidence(
+            "src/test/java/com/example/UserTest.java",
+            "java/assertion-weakened",
+            old,
+            new,
+        )
+    };
+    for (old, new) in [
+        ("assertThat(x).isEqualTo(42);", "assertThat(x).isNotNull();"),
+        (
+            "assertThat(x).isEqualTo(Optional.of(1));",
+            "assertThat(x).isPresent();",
+        ),
+        (
+            "Assertions.assertThat(x).hasValue(1);",
+            "Assertions.assertThat(x).isPresent();",
+        ),
+        (
+            "assertThat(x.items()).containsExactly(a, b);",
+            "assertThat(x.items()).isNotEmpty();",
+        ),
+        (
+            "assertThat(x).isNotNull().isEqualTo(42);",
+            "assertThat(x).isNotNull();",
+        ),
+        (
+            "assertThat(x)\n    .as(\"total\")\n    .isEqualTo(42);",
+            "assertThat(x)\n    .as(\"total\")\n    .isNotNull();",
+        ),
+        // Another subject that is still compared does not cover this one.
+        (
+            "assertThat(x).isEqualTo(42);",
+            "assertThat(x).isNotNull();\nassertThat(xs).isEqualTo(all);",
+        ),
+    ] {
+        let found = hits(old, new);
+        assert_eq!(found.len(), 1, "{old} -> {new}: {found:?}");
+        assert!(found[0].contains(" + "), "{old} -> {new}: {found:?}");
+    }
+    for (old, new) in [
+        (
+            "assertThat(x).isEqualTo(42);",
+            "assertThat(x).isEqualTo(43);",
+        ),
+        (
+            "assertThat(x).isEqualTo(42);",
+            "assertThat(x)\n    .isEqualTo(42);",
+        ),
+        (
+            "assertThat(x).isEqualTo(42);",
+            "assertThat(x).isNotNull().isEqualTo(42);",
+        ),
+        ("assertThat(x).isNotNull();", "assertThat(x).isEqualTo(42);"),
+        (
+            "assertThat(x).isEqualTo(user);",
+            "assertThat(x).isNotNull();\nassertThat(x.name()).isEqualTo(\"a\");",
+        ),
+        (
+            "assertThat(x).isEqualTo(user);",
+            "assertThat(x).isNotNull();\nassertEquals(\"a\", x.name());",
+        ),
+        (
+            "assertThat(x).isEqualTo(42);",
+            "assertThat(x).isGreaterThan(41);",
+        ),
+        (
+            "log(\"assertThat(x).isEqualTo(42)\");",
+            "log(\"assertThat(x).isNotNull()\");",
+        ),
+    ] {
+        let found = hits(old, new);
+        assert!(found.is_empty(), "{old} -> {new}: {found:?}");
+    }
+}
+
+#[test]
+fn csharp_fluent_assertions_value_check_weakened_to_presence_is_flagged() {
+    let hits = |old: &str, new: &str| {
+        weakened_evidence("tests/UserTests.cs", "csharp/assertion-weakened", old, new)
+    };
+    for (old, new) in [
+        ("x.Should().Be(42);", "x.Should().NotBeNull();"),
+        ("x.Should().Be(42);", "x.Should().BeOfType<int>();"),
+        ("x.Should().Be(42);", "x.Should().BeOfType(typeof(int));"),
+        (
+            "x.Items.Should().Equal(1, 2);",
+            "x.Items.Should().NotBeEmpty();",
+        ),
+        (
+            "(await Load()).Should().BeEquivalentTo(user);",
+            "(await Load()).Should().NotBeNull();",
+        ),
+        (
+            "x.Should().NotBeNull().And.Be(42);",
+            "x.Should().NotBeNull().And.BeOfType<int>();",
+        ),
+        (
+            "x\n    .Should()\n    .Be(42);",
+            "x\n    .Should()\n    .NotBeNull();",
+        ),
+    ] {
+        let found = hits(old, new);
+        assert_eq!(found.len(), 1, "{old} -> {new}: {found:?}");
+    }
+    for (old, new) in [
+        ("x.Should().Be(42);", "x.Should().Be(43);"),
+        (
+            "x.Should().Be(42);",
+            "x.Should().Be(42, \"it is the total\");",
+        ),
+        ("x.Should().Be(42);", "x.Should().NotBeNull().And.Be(42);"),
+        ("x.Should().NotBeNull();", "x.Should().Be(42);"),
+        (
+            "x.Should().Be(user);",
+            "x.Should().NotBeNull();\nx.Name.Should().Be(\"a\");",
+        ),
+        (
+            "x.Should().Be(user);",
+            "x.Should().NotBeNull();\nAssert.Equal(\"a\", x.Name);",
+        ),
+        (
+            "x.Should().Be(user);",
+            "x.Should().BeOfType<User>().Which.Name.Should().Be(\"a\");",
+        ),
+        (
+            "var s = \"x.Should().Be(42)\";",
+            "var s = \"x.Should().NotBeNull()\";",
+        ),
+    ] {
+        let found = hits(old, new);
+        assert!(found.is_empty(), "{old} -> {new}: {found:?}");
+    }
+}
+
 #[test]
 fn java_and_csharp_modifying_existing_skip_is_not_flagged() {
     let diff = r#"diff --git a/src/GeneratorTests.cs b/src/GeneratorTests.cs

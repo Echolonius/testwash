@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use tree_sitter::{Node, Parser};
 
+use crate::analyzer::fluent::{FluentChain, FluentChecks};
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, is_self_comparison, is_test_path, normalize_ws,
     touches_changed, FileAnalysis,
@@ -132,6 +133,59 @@ fn is_assertion_call(callee: &str) -> bool {
     )
 }
 
+/// FluentAssertions checks that `csharp/assertion-weakened` compares.
+const FLUENT_CHECKS: FluentChecks = FluentChecks {
+    is_exact: |name| {
+        matches!(
+            name,
+            "Be" | "Equal" | "BeEquivalentTo" | "BeSameAs" | "HaveValue" | "Contain"
+        )
+    },
+    is_weak: |name| {
+        matches!(
+            name,
+            "NotBeNull" | "NotBeEmpty" | "NotBeNullOrEmpty" | "BeOfType" | "BeAssignableTo"
+        )
+    },
+};
+
+/// Read `x.Should().A().And.B(y)` from its last call. `None` for any other call, and for a call
+/// that a longer chain goes on from.
+fn fluent_chain(node: Node<'_>, src: &[u8], line: Option<usize>) -> Option<FluentChain> {
+    let goes_on = node.parent().is_some_and(|p| {
+        p.kind() == "member_access_expression" && p.child_by_field_name("expression") == Some(node)
+    });
+    if goes_on {
+        return None;
+    }
+    let text = |n: Node<'_>| n.utf8_text(src).map(normalize_ws).ok();
+    let mut calls = Vec::new();
+    let mut cur = node;
+    loop {
+        // `args` stays empty for a property such as `.And` or `.Which`.
+        let mut args = String::new();
+        if cur.kind() == "invocation_expression" {
+            args = text(cur.child_by_field_name("arguments")?)?;
+            cur = cur.child_by_field_name("function")?;
+        }
+        if cur.kind() != "member_access_expression" {
+            return None;
+        }
+        let name = text(cur.child_by_field_name("name")?)?;
+        cur = cur.child_by_field_name("expression")?;
+        if name == "Should" && !args.is_empty() {
+            let subject = text(cur)?;
+            let start = format!("{subject}.Should{args}");
+            calls.reverse();
+            return Some(FLUENT_CHECKS.chain(subject, start, calls, line));
+        }
+        if name != "And" {
+            let bare = name.split('<').next().unwrap_or(&name).to_string();
+            calls.push((bare, format!(".{name}{args}")));
+        }
+    }
+}
+
 fn method_attributes<'a>(node: Node<'a>, src: &'a [u8]) -> Vec<(Node<'a>, String)> {
     let mut out = Vec::new();
     let mut cursor = node.walk();
@@ -191,6 +245,7 @@ fn extract_side_items(
     tests: &mut Vec<CsItem>,
     skips: &mut Vec<CsItem>,
     asserts: &mut Vec<CsAssert>,
+    chains: &mut Vec<FluentChain>,
 ) {
     if raw_snippet.trim().is_empty() {
         return;
@@ -307,6 +362,8 @@ fn extract_side_items(
                 }
             }
             "invocation_expression" => {
+                let changed_line = touches_changed(start_row, end_row, line_map, row_offset);
+                chains.extend(fluent_chain(node, src, changed_line));
                 if let Some(func) = node.child_by_field_name("function") {
                     if let Ok(callee) = func.utf8_text(src) {
                         let callee = normalize_ws(callee).replace(' ', "");
@@ -362,6 +419,8 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let mut add_skips = Vec::new();
     let mut rem_asserts = Vec::new();
     let mut add_asserts = Vec::new();
+    let mut rem_chains = Vec::new();
+    let mut add_chains = Vec::new();
 
     for hunk in &file.hunks {
         let (old_src, old_map) = build_hunk_side(&hunk.lines, LineKind::Removed, false);
@@ -374,6 +433,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             &mut rem_tests,
             &mut rem_skips,
             &mut rem_asserts,
+            &mut rem_chains,
         );
         extract_side_items(
             &mut parser,
@@ -382,6 +442,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             &mut add_tests,
             &mut add_skips,
             &mut add_asserts,
+            &mut add_chains,
         );
     }
 
@@ -443,6 +504,18 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let mut out_removed_asserts = Vec::new();
 
     if in_test_file {
+        let added_equals: Vec<String> = added_equal_parts
+            .iter()
+            .map(|(_, _, actual)| actual.clone())
+            .collect();
+        findings.extend(FLUENT_CHECKS.weakened(
+            rem_chains,
+            add_chains,
+            &added_equals,
+            "csharp/assertion-weakened",
+            Language::CSharp,
+            &path,
+        ));
         for rem in rem_a_left {
             if matches!(
                 rem.callee.as_str(),
