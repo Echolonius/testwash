@@ -1233,6 +1233,43 @@ index 1111111..2222222 100644
         assert!(hits.is_empty(), "expected no findings, got: {hits:?}");
     }
 
+    #[test]
+    fn fluent_assertion_on_its_own_literal_is_a_tautology() {
+        for line in [
+            "assertThat(true).isTrue();",
+            "assertThat( false ).isFalse();",
+            "Assertions.assertThat(true).isTrue();",
+            "Truth.assertThat(false).isFalse()",
+            "assertThat(true).as(\"it (always) works\").isTrue();",
+            "assertThat(true).describedAs(\"works\").withFailMessage(\"no\").isTrue();",
+            "assertThat(true).isEqualTo(true);",
+            "true.Should().BeTrue();",
+            "false.Should().BeFalse();",
+            "(true).Should().BeTrue();",
+            "true.Should().BeTrue(\"it {0}\", \"works\");",
+            "false.Should().Be(false);",
+        ] {
+            assert!(is_tautology_line(line), "{line}");
+        }
+        for line in [
+            "assertThat(ok).isTrue();",
+            "assertThat(ok(true)).isTrue();",
+            "assertThat(true).isFalse();",
+            "assertThat(true).isEqualTo(ok);",
+            "assertThat(true).isNotEqualTo(false);",
+            "myAssertThat(true).isTrue();",
+            "assertThat(false).as(\"total\").isTrue();",
+            "ok.Should().BeTrue();",
+            "isTrue.Should().BeTrue();",
+            "x.true.Should().BeTrue();",
+            "true.Should().BeFalse();",
+            "true.Should().Be(ok);",
+            "false.Should().BeTrue();",
+        ] {
+            assert!(!is_tautology_line(line), "{line}");
+        }
+    }
+
     /// Lines of the `deep/dead-guard-or-swallow` findings when `body` is added to a test at `path`.
     fn dead_guard_or_swallow_hits(path: &str, body: &str) -> Vec<String> {
         let mut hunk = " context\n".to_string();
@@ -1319,10 +1356,37 @@ index 1111111..2222222 100644
                 "    if (true)\n    {\n        return;\n    }",
             ),
             ("spec/auth_spec.rb", "  if true\n    return\n  end"),
+            (
+                "test/auth_test.rb",
+                "    if true # for now\n      # later\n      return\n    end",
+            ),
+            ("test/auth_test.rb", "    return if true"),
+            ("test/auth_test.rb", "    return if true # for now"),
+            (
+                "src/test/java/AuthTest.java",
+                "        if (true) {\n            return;\n        }",
+            ),
+            (
+                "src/test/java/AuthTest.java",
+                "        if (true) return; // for now",
+            ),
+            (
+                "tests/AuthTests.cs",
+                "        if (true) { return; }\n        Assert.True(ok());",
+            ),
+            (
+                "tests/AuthTest.php",
+                "        if (true) {\n            return;\n        }",
+            ),
+            (
+                "tests/AuthTest.php",
+                "        if (true)\n        {\n            # for now\n            return;\n        }",
+            ),
         ] {
             let hits = dead_guard_or_swallow_hits(path, guard);
             assert_eq!(hits.len(), 1, "{path}: {guard}: {hits:?}");
-            assert!(hits[0].starts_with("if"), "{path}: {guard}: {hits:?}");
+            let is_guard = hits[0].starts_with("if") || hits[0].starts_with("return if true");
+            assert!(is_guard, "{path}: {guard}: {hits:?}");
         }
     }
 
@@ -1356,6 +1420,31 @@ index 1111111..2222222 100644
             ),
             ("tests/auth.test.ts", "  if (true) returned += 1;"),
             ("tests/auth.test.ts", "  if (true) return 'fixture';"),
+            ("test/auth_test.rb", "    return if true_token?"),
+            (
+                "test/auth_test.rb",
+                "    return unless ready?\n    assert ok",
+            ),
+            (
+                "test/auth_test.rb",
+                "    if true\n      return token\n    end",
+            ),
+            (
+                "src/test/java/AuthTest.java",
+                "        if (trueCount == 0) return;",
+            ),
+            (
+                "src/test/java/AuthTest.java",
+                "        if (true) { return token; }",
+            ),
+            (
+                "tests/AuthTests.cs",
+                "        if (true && Ready()) { return; }\n        Assert.True(Ok());",
+            ),
+            (
+                "tests/AuthTest.php",
+                "        if ($true) {\n            return;\n        }",
+            ),
         ] {
             let hits = dead_guard_or_swallow_hits(path, guard);
             assert!(hits.is_empty(), "{path}: {guard}: {hits:?}");
