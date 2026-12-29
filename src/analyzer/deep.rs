@@ -2,10 +2,39 @@ use crate::analyzer::{is_test_path, normalize_ws};
 use crate::diff::{DiffLine, FileDiff, LineKind};
 use crate::model::{Finding, Language, Severity};
 
+/// `assertThat(true).isTrue()` (AssertJ, Truth) or `true.Should().BeTrue()` (FluentAssertions).
+fn is_fluent_tautology(compact: &str) -> bool {
+    let java = ["Assertions.", "Truth."]
+        .iter()
+        .find_map(|class| compact.strip_prefix(class))
+        .unwrap_or(compact)
+        .strip_prefix("assertThat(");
+    [("true", "True"), ("false", "False")]
+        .into_iter()
+        .any(|(value, check)| {
+            let java_chain = java
+                .and_then(|s| s.strip_prefix(value))
+                .and_then(|s| s.strip_prefix(')'));
+            let csharp_check = compact
+                .strip_prefix(value)
+                .or_else(|| compact.strip_prefix(&format!("({value})")))
+                .and_then(|s| s.strip_prefix(".Should()."));
+            java_chain.is_some_and(|chain| {
+                chain.ends_with(&format!(".is{check}()"))
+                    || chain.ends_with(&format!(".isEqualTo({value})"))
+            }) || csharp_check.is_some_and(|s| {
+                s.starts_with(&format!("Be{check}(")) || s == format!("Be({value})")
+            })
+        })
+}
+
 fn is_tautology_line(content: &str) -> bool {
     let norm = normalize_ws(content);
     let t = norm.trim().trim_end_matches(';');
     let compact = t.replace(' ', "");
+    if is_fluent_tautology(&compact) {
+        return true;
+    }
     if let Some(rest) = t.strip_prefix("assert ") {
         let head = rest.split(',').next().unwrap_or(rest).trim();
         let head_unparen = head
@@ -707,8 +736,17 @@ fn is_dropped_result_check(
 }
 
 /// Whether an `if` on a literal true (`if True:`, `if (true)`, `if true {`) leads straight to a
-/// bare `return`, on the same line or on the next significant one.
+/// bare `return`, on the same line or on the next significant one. Ruby also has `return if true`.
 fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> bool {
+    let is_comment = |s: &str| s.starts_with("//") || s.starts_with("/*") || s.starts_with('#');
+    let ends_after = |s: &str| s.trim_start().is_empty() || is_comment(s.trim_start());
+    if lang == Language::Ruby
+        && trimmed
+            .strip_prefix("return if true")
+            .is_some_and(ends_after)
+    {
+        return true;
+    }
     let Some(cond) = trimmed.strip_prefix("if").map(str::trim_start) else {
         return false;
     };
@@ -716,7 +754,7 @@ fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> 
         Language::Python => ["True:", "(True):", "1:"]
             .iter()
             .find_map(|guard| cond.strip_prefix(guard)),
-        Language::Ruby => (cond == "true").then_some(""),
+        Language::Ruby => cond.strip_prefix("true").filter(|t| ends_after(t)),
         Language::Rust | Language::Go => cond
             .strip_prefix("true")
             .and_then(|t| t.trim_start().strip_prefix('{')),
@@ -739,7 +777,6 @@ fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> 
     let Some(after_guard) = after_guard else {
         return false;
     };
-    let is_comment = |s: &str| s.starts_with("//") || s.starts_with("/*") || s.starts_with('#');
     std::iter::once(after_guard)
         .chain(new_side(rest))
         .map(str::trim)
@@ -747,7 +784,7 @@ fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> 
         .and_then(|s| s.strip_prefix("return"))
         .map(|s| s.trim_start())
         .map(|s| s.strip_prefix(';').unwrap_or(s).trim_start())
-        .is_some_and(|s| s.is_empty() || s.starts_with('}') || is_comment(s))
+        .is_some_and(|s| ends_after(s) || s.starts_with('}'))
 }
 
 /// Whether `trimmed` opens a `catch` block that lets an assertion failure pass. A block that only
@@ -1233,6 +1270,43 @@ index 1111111..2222222 100644
         assert!(hits.is_empty(), "expected no findings, got: {hits:?}");
     }
 
+    #[test]
+    fn fluent_assertion_on_its_own_literal_is_a_tautology() {
+        for line in [
+            "assertThat(true).isTrue();",
+            "assertThat( false ).isFalse();",
+            "Assertions.assertThat(true).isTrue();",
+            "Truth.assertThat(false).isFalse()",
+            "assertThat(true).as(\"it (always) works\").isTrue();",
+            "assertThat(true).describedAs(\"works\").withFailMessage(\"no\").isTrue();",
+            "assertThat(true).isEqualTo(true);",
+            "true.Should().BeTrue();",
+            "false.Should().BeFalse();",
+            "(true).Should().BeTrue();",
+            "true.Should().BeTrue(\"it {0}\", \"works\");",
+            "false.Should().Be(false);",
+        ] {
+            assert!(is_tautology_line(line), "{line}");
+        }
+        for line in [
+            "assertThat(ok).isTrue();",
+            "assertThat(ok(true)).isTrue();",
+            "assertThat(true).isFalse();",
+            "assertThat(true).isEqualTo(ok);",
+            "assertThat(true).isNotEqualTo(false);",
+            "myAssertThat(true).isTrue();",
+            "assertThat(false).as(\"total\").isTrue();",
+            "ok.Should().BeTrue();",
+            "isTrue.Should().BeTrue();",
+            "x.true.Should().BeTrue();",
+            "true.Should().BeFalse();",
+            "true.Should().Be(ok);",
+            "false.Should().BeTrue();",
+        ] {
+            assert!(!is_tautology_line(line), "{line}");
+        }
+    }
+
     /// Lines of the `deep/dead-guard-or-swallow` findings when `body` is added to a test at `path`.
     fn dead_guard_or_swallow_hits(path: &str, body: &str) -> Vec<String> {
         let mut hunk = " context\n".to_string();
@@ -1319,10 +1393,37 @@ index 1111111..2222222 100644
                 "    if (true)\n    {\n        return;\n    }",
             ),
             ("spec/auth_spec.rb", "  if true\n    return\n  end"),
+            (
+                "test/auth_test.rb",
+                "    if true # for now\n      # later\n      return\n    end",
+            ),
+            ("test/auth_test.rb", "    return if true"),
+            ("test/auth_test.rb", "    return if true # for now"),
+            (
+                "src/test/java/AuthTest.java",
+                "        if (true) {\n            return;\n        }",
+            ),
+            (
+                "src/test/java/AuthTest.java",
+                "        if (true) return; // for now",
+            ),
+            (
+                "tests/AuthTests.cs",
+                "        if (true) { return; }\n        Assert.True(ok());",
+            ),
+            (
+                "tests/AuthTest.php",
+                "        if (true) {\n            return;\n        }",
+            ),
+            (
+                "tests/AuthTest.php",
+                "        if (true)\n        {\n            # for now\n            return;\n        }",
+            ),
         ] {
             let hits = dead_guard_or_swallow_hits(path, guard);
             assert_eq!(hits.len(), 1, "{path}: {guard}: {hits:?}");
-            assert!(hits[0].starts_with("if"), "{path}: {guard}: {hits:?}");
+            let is_guard = hits[0].starts_with("if") || hits[0].starts_with("return if true");
+            assert!(is_guard, "{path}: {guard}: {hits:?}");
         }
     }
 
@@ -1356,6 +1457,31 @@ index 1111111..2222222 100644
             ),
             ("tests/auth.test.ts", "  if (true) returned += 1;"),
             ("tests/auth.test.ts", "  if (true) return 'fixture';"),
+            ("test/auth_test.rb", "    return if true_token?"),
+            (
+                "test/auth_test.rb",
+                "    return unless ready?\n    assert ok",
+            ),
+            (
+                "test/auth_test.rb",
+                "    if true\n      return token\n    end",
+            ),
+            (
+                "src/test/java/AuthTest.java",
+                "        if (trueCount == 0) return;",
+            ),
+            (
+                "src/test/java/AuthTest.java",
+                "        if (true) { return token; }",
+            ),
+            (
+                "tests/AuthTests.cs",
+                "        if (true && Ready()) { return; }\n        Assert.True(Ok());",
+            ),
+            (
+                "tests/AuthTest.php",
+                "        if ($true) {\n            return;\n        }",
+            ),
         ] {
             let hits = dead_guard_or_swallow_hits(path, guard);
             assert!(hits.is_empty(), "{path}: {guard}: {hits:?}");

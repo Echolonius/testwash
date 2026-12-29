@@ -136,8 +136,16 @@ const FLUENT_CHECKS: FluentChecks = FluentChecks {
     },
 };
 
-/// Read `assertThat(x).a().b(y)` from its last call. `None` for any other call, and for a call
-/// that a longer chain goes on from.
+/// AssertJ calls that only word the failure message.
+fn is_fluent_description(name: &str) -> bool {
+    matches!(
+        name,
+        "as" | "describedAs" | "withFailMessage" | "overridingErrorMessage"
+    )
+}
+
+/// Read `assertThat(x).a().b(y)` from its last call, without its descriptions. `None` for any
+/// other call, and for a call that a longer chain goes on from.
 fn fluent_chain(node: Node<'_>, src: &[u8], line: Option<usize>) -> Option<FluentChain> {
     let goes_on = node.parent().is_some_and(|p| {
         p.kind() == "method_invocation" && p.child_by_field_name("object") == Some(node)
@@ -160,7 +168,9 @@ fn fluent_chain(node: Node<'_>, src: &[u8], line: Option<usize>) -> Option<Fluen
             calls.reverse();
             return Some(FLUENT_CHECKS.chain(subject, text(cur)?, calls, line));
         }
-        calls.push((name.clone(), format!(".{name}{args}")));
+        if !is_fluent_description(&name) {
+            calls.push((name.clone(), format!(".{name}{args}")));
+        }
         cur = cur.child_by_field_name("object")?;
         if cur.kind() != "method_invocation" {
             return None;
