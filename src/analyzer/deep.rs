@@ -1,4 +1,4 @@
-use crate::analyzer::{is_test_path, normalize_ws};
+use crate::analyzer::{is_self_comparison, is_test_path, normalize_ws, top_level_args};
 use crate::diff::{DiffLine, FileDiff, LineKind};
 use crate::model::{Finding, Language, Severity};
 
@@ -28,11 +28,39 @@ fn is_fluent_tautology(compact: &str) -> bool {
         })
 }
 
+/// `#expect(true)` or `#require(x == x)` (Swift Testing), `XCTAssertTrue(true)` or
+/// `XCTAssertEqual(1, 1)` (XCTest), also with a message.
+fn is_swift_tautology(line: &str) -> bool {
+    let line = line.strip_prefix("try ").unwrap_or(line);
+    let Some((name, inner)) = line.strip_suffix(')').and_then(|call| call.split_once('(')) else {
+        return false;
+    };
+    let args = top_level_args(inner);
+    let first = args[0];
+    let is_true = || {
+        matches!(first, "true" | "Bool(true)" | "!false")
+            || first.split_once("==").is_some_and(|(lhs, rhs)| {
+                !rhs.contains(['=', '&', '|'])
+                    && !lhs.contains(['&', '|'])
+                    && is_self_comparison(lhs, rhs)
+            })
+    };
+    match name {
+        "#expect" | "#require" | "XCTAssert" | "XCTAssertTrue" => is_true(),
+        "XCTAssertFalse" => matches!(first, "false" | "!true"),
+        "XCTAssertNil" => first == "nil",
+        "XCTAssertEqual" | "XCTAssertIdentical" => args
+            .get(1)
+            .is_some_and(|rhs| is_self_comparison(first, rhs)),
+        _ => false,
+    }
+}
+
 fn is_tautology_line(content: &str) -> bool {
     let norm = normalize_ws(content);
     let t = norm.trim().trim_end_matches(';');
     let compact = t.replace(' ', "");
-    if is_fluent_tautology(&compact) {
+    if is_fluent_tautology(&compact) || is_swift_tautology(t) {
         return true;
     }
     if let Some(rest) = t.strip_prefix("assert ") {
@@ -1140,7 +1168,9 @@ pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
                     continue;
                 }
                 let trimmed = dl.content.trim();
-                if trimmed.starts_with("//") || trimmed.starts_with('#') {
+                if trimmed.starts_with("//")
+                    || (trimmed.starts_with('#') && lang != Language::Swift)
+                {
                     continue;
                 }
                 let line_no = dl.new_line.unwrap_or(1);
@@ -1443,6 +1473,51 @@ index 1111111..2222222 100644
             "false.Should().BeTrue();",
         ] {
             assert!(!is_tautology_line(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn swift_assertion_on_its_own_literal_is_a_tautology() {
+        let hits = |line: &str| {
+            let path = "Tests/CalcTests.swift";
+            let diff = format!(
+                "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1,2 @@\n func testAdds() throws {{\n+    {line}\n"
+            );
+            let findings = collect_findings(&parse_unified_diff(&diff));
+            let rules = findings.into_iter().map(|f| f.rule_id);
+            rules.filter(|id| id == "deep/tautology-assert").count()
+        };
+        for line in [
+            "#expect(true)",
+            "#expect(Bool(true), \"works\")",
+            "#expect(1 == 1)",
+            "#expect(sum(1, 2) == sum(1, 2))",
+            "try #require(true)",
+            "XCTAssert(true)",
+            "XCTAssertTrue(true)",
+            "XCTAssertTrue(true, \"it (always) works, or not\")",
+            "XCTAssertFalse(false)",
+            "XCTAssertNil(nil)",
+            "XCTAssertEqual(1, 1)",
+            "XCTAssertEqual(sum, sum, \"sum\")",
+        ] {
+            assert_eq!(hits(line), 1, "{line}");
+        }
+        for line in [
+            "#expect(isTrue)",
+            "#expect(false)",
+            "#expect(sum == 1)",
+            "#expect(a == a || b)",
+            "#expect(isTrue(true))",
+            "#expect(throws: CalcError.self) { try add() }",
+            "let sum = try #require(add())",
+            "XCTAssertTrue(sum == 1, \"1 == 1\")",
+            "XCTAssertFalse(true)",
+            "XCTAssertEqual(sum(1, 2), sum(2, 1))",
+            "// #expect(true)",
+            "#if DEBUG",
+        ] {
+            assert_eq!(hits(line), 0, "{line}");
         }
     }
 

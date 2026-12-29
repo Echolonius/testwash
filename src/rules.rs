@@ -274,19 +274,19 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "swift/deleted-test",
         name: "SwiftDeletedTest",
-        short_description: "Swift XCTest/Swift Testing function (func test* / @Test) was deleted",
+        short_description: "Swift XCTest/Swift Testing function (func test* / @Test) or one of its cases was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
         id: "swift/added-skip",
         name: "SwiftAddedSkip",
-        short_description: "Swift test skip (XCTSkip / XCTSkipIf / XCTSkipUnless / withKnownIssue) was added",
+        short_description: "Swift test skip (XCTSkip / XCTSkipIf / XCTSkipUnless / withKnownIssue / @Test(.disabled())) was added",
         default_severity: Severity::Error,
     },
     RuleMeta {
         id: "swift/assertion-weakened",
         name: "SwiftAssertionWeakened",
-        short_description: "Swift test assertion (XCTAssert* / #expect / #require) was removed",
+        short_description: "Swift test assertion (XCTAssert* / XCTUnwrap / #expect / #require) was removed",
         default_severity: Severity::Error,
     },
     RuleMeta {

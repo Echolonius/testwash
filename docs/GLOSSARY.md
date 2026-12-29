@@ -59,9 +59,9 @@ A short, living reference for `testwash`. The **Core Concepts** section is hand-
 | `kotlin/deleted-test` | `error` | Kotlin JUnit test method (@Test / @ParameterizedTest / @RepeatedTest / @TestFactory / @TestTemplate), one of its cases or a Kotest test was deleted |
 | `kotlin/added-skip` | `error` | Kotlin test skip (@Ignore / @Disabled / @DisabledOnOs / Kotest xtest / etc.) was added |
 | `kotlin/assertion-weakened` | `error` | Kotlin test assertion (assertEquals / assertTrue / assertThat / etc.) was removed or weakened |
-| `swift/deleted-test` | `error` | Swift XCTest/Swift Testing function (func test* / @Test) was deleted |
-| `swift/added-skip` | `error` | Swift test skip (XCTSkip / XCTSkipIf / XCTSkipUnless / withKnownIssue) was added |
-| `swift/assertion-weakened` | `error` | Swift test assertion (XCTAssert* / #expect / #require) was removed |
+| `swift/deleted-test` | `error` | Swift XCTest/Swift Testing function (func test* / @Test) or one of its cases was deleted |
+| `swift/added-skip` | `error` | Swift test skip (XCTSkip / XCTSkipIf / XCTSkipUnless / withKnownIssue / @Test(.disabled())) was added |
+| `swift/assertion-weakened` | `error` | Swift test assertion (XCTAssert* / XCTUnwrap / #expect / #require) was removed |
 | `ci/workflow-weakened` | `warning` | CI config added a setting or command that lets tests fail or be skipped (e.g., continue-on-error: true, \|\| true) |
 | `deep/tautology-assert` | `error` | Added trivial tautology assertion (e.g., assert True, assert 1 == 1, assert_eq!(x, x), expect(true).toBe(true), assertThat(true).isTrue()) |
 | `deep/empty-test-body` | `error` | Added empty or pass-only test body (e.g., fn t() {}, def test_x(): pass, it('...', () => {})) |
