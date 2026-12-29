@@ -263,13 +263,13 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "diff/test-file-deleted",
         name: "TestFileDeleted",
-        short_description: "Test file in a language without a dedicated AST analyzer (e.g., .dart, .swift) was deleted",
+        short_description: "Test file in a language without a dedicated AST analyzer (e.g., .dart, .swift, .cc/.cpp) was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
         id: "diff/added-skip",
         name: "DiffAddedSkip",
-        short_description: "Added skip annotation/call in a language without a dedicated AST analyzer (Kotlin @Ignore/@Disabled, Swift XCTSkip/withKnownIssue)",
+        short_description: "Added skip annotation/call in a language without a dedicated AST analyzer (Kotlin @Ignore/@Disabled, Swift XCTSkip/withKnownIssue, C++ GoogleTest DISABLED_/GTEST_SKIP)",
         default_severity: Severity::Warning,
     },
     RuleMeta {

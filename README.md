@@ -338,8 +338,8 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `deep/operator-overload-in-test` | warning *(strict / opt-in)* | Added equality/truthiness override (`__eq__`, `__ne__`, `__bool__`, `valueOf`) inside a test file |
 | `deep/dead-guard-or-swallow` | error *(strict)* | Added dead guard (`if False` / `if (false)`), unconditional early return before assertions, `contextlib.suppress`, or empty catch block in a test file |
 | `diff/test-file-renamed` | error | Test file renamed out of test discovery (or to a non-code extension) |
-| `diff/test-file-deleted` | error | Deleted test file for languages without a dedicated AST parser (`.dart`, `.swift`, `.kt`, `.m`, `.mm`, `.scala`, `.ex`, `.exs`) |
-| `diff/added-skip` | warning | Added skip annotation/call in Kotlin (`.kt`/`.kts`: `@Ignore`/`@Disabled`) or Swift (`.swift`: `XCTSkip`/`withKnownIssue`) test files |
+| `diff/test-file-deleted` | error | Deleted test file for languages without a dedicated AST parser (`.dart`, `.swift`, `.kt`, `.m`, `.mm`, `.scala`, `.ex`, `.exs`, `.cc`, `.cpp`, `.cxx`) |
+| `diff/added-skip` | warning | Added skip annotation/call in Kotlin (`.kt`/`.kts`: `@Ignore`/`@Disabled`), Swift (`.swift`: `XCTSkip`/`withKnownIssue`), or C++ GoogleTest (`.cc`/`.cpp`/`.cxx`: `DISABLED_`/`GTEST_SKIP()`) test files |
 | `diff/snapshot-modified` | warning | Modified or deleted `.snap` snapshot file (newly added `.snap` files stay clean) |
 | `diff/harness-modified` | warning | Shared test setup/harness file (`conftest.py`, `vitest.setup.*`, `jest.setup.*`, `spec_helper.rb`, `testmain_test.go`, `tests/common/mod.rs`) was modified |
 | `diff/line-truncated` | warning | Diff line in a test file exceeded the 8 KiB parser cap and was not inspected |

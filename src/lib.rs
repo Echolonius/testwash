@@ -209,7 +209,8 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
         if file.is_deleted && is_test_path(path) && Language::from_path(path).is_none() {
             let lower = path.to_ascii_lowercase();
             let is_known_unsupported_test_ext = [
-                ".dart", ".swift", ".kt", ".kts", ".m", ".mm", ".scala", ".ex", ".exs",
+                ".dart", ".swift", ".kt", ".kts", ".m", ".mm", ".scala", ".ex", ".exs", ".cc",
+                ".cpp", ".cxx",
             ]
             .iter()
             .any(|ext| lower.ends_with(ext));
@@ -229,7 +230,9 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let lower = path.to_ascii_lowercase();
             let is_kt = lower.ends_with(".kt") || lower.ends_with(".kts");
             let is_swift = lower.ends_with(".swift");
-            if is_kt || is_swift {
+            let is_cpp =
+                lower.ends_with(".cc") || lower.ends_with(".cpp") || lower.ends_with(".cxx");
+            if is_kt || is_swift || is_cpp {
                 for hunk in &file.hunks {
                     for dl in &hunk.lines {
                         if dl.kind != LineKind::Added {
@@ -245,7 +248,8 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                                 && (trimmed.contains("XCTSkip(")
                                     || trimmed.contains("XCTSkipIf(")
                                     || trimmed.contains("XCTSkipUnless(")
-                                    || trimmed.contains("withKnownIssue(")));
+                                    || trimmed.contains("withKnownIssue(")))
+                            || (is_cpp && is_cpp_gtest_skip(trimmed));
                         if matched {
                             out.push(Finding {
                                 rule_id: "diff/added-skip".to_string(),
@@ -318,6 +322,22 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
         }
     }
     out
+}
+
+fn is_cpp_gtest_skip(trimmed: &str) -> bool {
+    if trimmed.contains("GTEST_SKIP(") {
+        return true;
+    }
+    let gtest_macros = [
+        "TEST(",
+        "TEST_F(",
+        "TEST_P(",
+        "TYPED_TEST(",
+        "TYPED_TEST_P(",
+    ];
+    gtest_macros
+        .iter()
+        .any(|prefix| trimmed.starts_with(prefix) && trimmed.contains("DISABLED_"))
 }
 
 fn is_hidden_unicode_scope(path: &str) -> bool {
@@ -766,5 +786,52 @@ index 1111111..2222222 100644
         assert_eq!(hits.len(), 2, "expected hits only in policy + CI: {hits:?}");
         assert_eq!(hits[0].file, ".github/workflows/ci.yml");
         assert_eq!(hits[1].file, "testwash.toml");
+    }
+
+    #[test]
+    fn cpp_gtest_catches_disabled_macro_gtest_skip_and_deleted_file() {
+        let diff = "\
+diff --git a/src/auth_test.cc b/src/auth_test.cc
+index 1111111..2222222 100644
+--- a/src/auth_test.cc
++++ b/src/auth_test.cc
+@@ -1,4 +1,10 @@
++TEST(AuthTest, DISABLED_RejectsExpiredToken) {
++  EXPECT_FALSE(Validate());
++}
++TEST_F(AuthFixture, ChecksScope) {
++  GTEST_SKIP() << \"temporarily disabled\";
++}
++// TEST(AuthTest, DISABLED_CommentOnly)
++TEST(AuthTest, NormalEnabledTest) {
++  EXPECT_TRUE(Validate());
++}
+diff --git a/src/legacy_unittest.cpp b/src/legacy_unittest.cpp
+deleted file mode 100644
+index 1111111..0000000
+--- a/src/legacy_unittest.cpp
++++ /dev/null
+@@ -1,3 +0,0 @@
+-TEST(Legacy, Works) {
+-  EXPECT_EQ(1, 1);
+-}
+";
+        let report = analyze_diff(diff).expect("analysis succeeds");
+        let skips: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/added-skip")
+            .collect();
+        assert_eq!(skips.len(), 2, "expected 2 gtest skips: {skips:?}");
+        assert!(skips[0].evidence.contains("DISABLED_RejectsExpiredToken"));
+        assert!(skips[1].evidence.contains("GTEST_SKIP("));
+
+        let deleted: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/test-file-deleted")
+            .collect();
+        assert_eq!(deleted.len(), 1, "expected deleted cpp test: {deleted:?}");
+        assert_eq!(deleted[0].file, "src/legacy_unittest.cpp");
     }
 }

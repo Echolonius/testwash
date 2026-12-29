@@ -314,6 +314,12 @@ pub fn is_test_path(path: &str) -> bool {
         || filename.ends_with("tests.dart")
         || filename.ends_with("test.swift")
         || filename.ends_with("tests.swift")
+        || filename.ends_with("_test.cc")
+        || filename.ends_with("_test.cpp")
+        || filename.ends_with("_test.cxx")
+        || filename.ends_with("_unittest.cc")
+        || filename.ends_with("_unittest.cpp")
+        || filename.ends_with("_unittest.cxx")
         || filename == "conftest.py"
 }
 
