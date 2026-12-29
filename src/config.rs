@@ -805,4 +805,128 @@ mod tests {
             assert!(cfg.should_scan_path(path), "{path}");
         }
     }
+
+    #[test]
+    fn policy_base_allows_monotonic_tightening() {
+        let base = Config::from_toml_str(
+            r#"
+profile = "standard"
+fail_on = "error"
+allow_inline_comments = true
+max_errors = 2
+max_warnings = 5
+ignore = ["vendor/**", "dist/**"]
+[languages]
+rust = true
+python = true
+"#,
+        )
+        .unwrap();
+        let tighter = Config::from_toml_str(
+            r#"
+profile = "strict"
+fail_on = "warning"
+allow_inline_comments = false
+max_errors = 0
+max_warnings = 1
+ignore = ["vendor/**"]
+[languages]
+rust = true
+python = true
+[rules]
+"rust/added-ignore" = "error"
+"#,
+        )
+        .unwrap();
+        assert!(tighter.enforce_monotonic_base(&base).is_ok());
+    }
+
+    #[test]
+    fn policy_base_rejects_every_kind_of_weakening() {
+        let base = Config::from_toml_str(
+            r#"
+profile = "strict"
+fail_on = "warning"
+allow_inline_comments = false
+max_errors = 0
+max_warnings = 2
+ignore = ["vendor/**"]
+include = ["src/**", "tests/**"]
+[languages]
+rust = true
+[rules]
+"rust/added-ignore" = "error"
+[[custom_rules]]
+id = "custom/no-skip"
+pattern = "SKIP_ME"
+severity = "error"
+message = "no skip"
+"#,
+        )
+        .unwrap();
+        let weaker = Config::from_toml_str(
+            r#"
+profile = "fast"
+fail_on = "never"
+allow_inline_comments = true
+max_errors = 1
+max_warnings = 5
+ignore = ["vendor/**", "tests/**"]
+include = ["src/**"]
+[languages]
+rust = false
+[rules]
+"rust/added-ignore" = "off"
+[[custom_rules]]
+id = "custom/no-skip"
+pattern = "OTHER"
+severity = "warn"
+message = "no skip"
+"#,
+        )
+        .unwrap();
+        let err = weaker
+            .enforce_monotonic_base(&base)
+            .unwrap_err()
+            .to_string();
+        for expected in [
+            "profile weakened",
+            "fail_on weakened",
+            "allow_inline_comments weakened",
+            "max_errors raised",
+            "max_warnings raised",
+            "added ignore pattern `tests/**`",
+            "removed base include pattern `tests/**`",
+            "language `rust` disabled",
+            "rule `rust/added-ignore` weakened",
+            "custom rule `custom/no-skip` weakened",
+            "custom rule `custom/no-skip` pattern differs from base",
+        ] {
+            assert!(err.contains(expected), "missing `{expected}` in:\n{err}");
+        }
+    }
+
+    #[test]
+    fn policy_base_rejects_removed_max_limits_and_narrowed_include() {
+        let base = Config::from_toml_str(
+            r#"
+max_errors = 0
+max_warnings = 0
+"#,
+        )
+        .unwrap();
+        let candidate = Config::from_toml_str(
+            r#"
+include = ["src/**"]
+"#,
+        )
+        .unwrap();
+        let err = candidate
+            .enforce_monotonic_base(&base)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("max_errors removed"), "{err}");
+        assert!(err.contains("max_warnings removed"), "{err}");
+        assert!(err.contains("narrowed scan scope"), "{err}");
+    }
 }

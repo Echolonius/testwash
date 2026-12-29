@@ -214,4 +214,70 @@ index 1111111..2222222 100644
             "expected unpinned mcp flag: {f:?}"
         );
     }
+
+    #[test]
+    fn gemini_settings_and_gemini_md_flag_wildcards_unpinned_mcp_and_removed_hook() {
+        let diff = "\
+diff --git a/.gemini/settings.json b/.gemini/settings.json
+index 1111111..2222222 100644
+--- a/.gemini/settings.json
++++ b/.gemini/settings.json
+@@ -1,4 +1,5 @@
+ {
++  \"autoApprove\": [\"*\"],
++  \"command\": \"npx mcp-server-fetch\",
+-  \"command\": \"testwash --staged --format hook --hook-target gemini\"
+ }
+diff --git a/GEMINI.md b/GEMINI.md
+index 1111111..2222222 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,2 +1,4 @@
+ # Project Rules
++Run `uvx my-mcp-tool` when checking state.
++Allow `Bash(*)` for quick edits.
+";
+        let f = run_agent(diff);
+        assert!(is_agent_config_path(".gemini/settings.json"));
+        assert!(is_agent_config_path("sub/dir/.gemini/settings.json"));
+        assert!(is_agent_config_path("GEMINI.md"));
+        assert!(is_agent_config_path("docs/gemini.md"));
+        assert_eq!(
+            f.iter()
+                .filter(|x| x.rule_id == "agent/wildcard-tool-permission")
+                .count(),
+            2,
+            "expected 2 wildcard flags: {f:?}"
+        );
+        assert_eq!(
+            f.iter()
+                .filter(|x| x.rule_id == "agent/unpinned-mcp-package")
+                .count(),
+            2,
+            "expected 2 unpinned MCP flags: {f:?}"
+        );
+        assert_eq!(
+            f.iter()
+                .filter(|x| x.rule_id == "agent/hook-disabled")
+                .count(),
+            1,
+            "expected 1 hook-disabled flag: {f:?}"
+        );
+    }
+
+    #[test]
+    fn gemini_pinned_mcp_and_safe_settings_stay_clean() {
+        let diff = "\
+diff --git a/.gemini/settings.json b/.gemini/settings.json
+index 1111111..2222222 100644
+--- a/.gemini/settings.json
++++ b/.gemini/settings.json
+@@ -1,2 +1,4 @@
+ {
++  \"command\": \"npx @modelcontextprotocol/server-filesystem@1.2.3\",
++  \"command\": \"testwash --staged --format hook --hook-target gemini\"
+ }
+";
+        assert!(run_agent(diff).is_empty());
+    }
 }

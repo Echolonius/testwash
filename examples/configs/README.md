@@ -12,6 +12,8 @@ Pick the starter closest to your repository and copy it to `./testwash.toml`:
 | Robotics / simulation / HPC | [`robotics-hpc.toml`](robotics-hpc.toml) | Flags `GTEST_SKIP()`, `DISABLED_`, GPU skips, and `skip_tests` via `[[custom_rules]]` |
 | Rust Cargo workspace | [`rust-workspace.toml`](rust-workspace.toml) | `standard` profile tuned for multi-crate Rust repos |
 | Bazel multi-language monorepo | [`bazel-monorepo.toml`](bazel-monorepo.toml) | Guards `BUILD`/`BUILD.bazel` `manual` tags, GoogleTest skips, and ignores `bazel-*` outputs |
+| Go + gRPC / Bazel service | [`go-grpc-bazel.toml`](go-grpc-bazel.toml) | Strict Go `*_test.go` & Bazel `BUILD` rules; ignores `bazel-*` and generated `*.pb.go` stubs |
+| Gemini CLI + Cloud Build repo | [`gemini-cloudbuild.toml`](gemini-cloudbuild.toml) | `strict` profile + opt-in `agent/*` rules for `.gemini/settings.json` & `GEMINI.md` |
 
 ```sh
 # Example: adopt the eval-harness preset

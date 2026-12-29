@@ -406,4 +406,27 @@ rename to tests/test_auth.py.bak
         assert_eq!(renamed.len(), 1, "got: {renamed:?}");
         assert_eq!(renamed[0].file, "tests/test_auth.py.bak");
     }
+
+    #[test]
+    fn gtest_and_bazel_build_paths_match_expected_analyzers() {
+        for p in [
+            "src/codec_test.cc",
+            "src/codec_test.cpp",
+            "tests/integration_unittest.cc",
+            "src/codec_test.cxx",
+            r"src\codec_test.cc",
+        ] {
+            assert!(is_test_path(p), "expected C++ test path: {p}");
+        }
+        assert!(!is_test_path("src/codec.cc"));
+        assert!(!is_test_path("src/contest.cpp"));
+
+        assert!(crate::diff::is_test_config_path("BUILD"));
+        assert!(crate::diff::is_test_config_path("BUILD.bazel"));
+        assert!(crate::diff::is_test_config_path(
+            "services/grpc/BUILD.bazel"
+        ));
+        assert!(crate::diff::is_test_config_path(r"services\grpc\BUILD"));
+        assert!(!crate::diff::is_test_config_path("services/grpc/build.sh"));
+    }
 }

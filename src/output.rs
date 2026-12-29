@@ -562,6 +562,15 @@ fn render_html(report: &Report) -> String {
   }}
   footer a {{ color: var(--accent); text-decoration: none; font-weight: 500; }}
   footer a:hover {{ text-decoration: underline; }}
+  @media print {{
+    body {{ background: #ffffff; min-height: auto; }}
+    main {{ max-width: none; margin: 0; padding: 0; }}
+    header, .card, .table-wrap {{ box-shadow: none; break-inside: avoid; }}
+    .cards {{ gap: 10px; margin-bottom: 14px; }}
+    tr {{ break-inside: avoid; }}
+    .ev {{ white-space: pre-wrap; word-break: break-word; overflow-x: visible; }}
+    footer {{ margin-top: 14px; }}
+  }}
 </style>
 </head>
 <body>
@@ -626,7 +635,7 @@ fn render_sarif(report: &Report) -> Value {
             let line = f.line.max(1);
             let uri = f.file.replace('\\', "/");
             let uri = uri.strip_prefix("./").unwrap_or(&uri);
-            json!({
+            let mut result = json!({
                 "ruleId": f.rule_id,
                 "level": f.severity.sarif_level(),
                 "message": { "text": f.message },
@@ -641,7 +650,11 @@ fn render_sarif(report: &Report) -> Value {
                         }
                     }
                 ]
-            })
+            });
+            if let Some(idx) = RULES.iter().position(|r| r.id == f.rule_id) {
+                result["ruleIndex"] = json!(idx);
+            }
+            result
         })
         .collect();
 
@@ -974,5 +987,136 @@ mod tests {
         let hook_claude = render_hook_for(&report, true, HookTarget::ClaudeCode).unwrap();
         assert!(!hook_claude.stderr.contains(secret));
         assert!(!hook_claude.stdout.contains(secret));
+    }
+
+    #[test]
+    fn html_report_includes_print_stylesheet_polish() {
+        use super::render_html;
+        use crate::model::{Report, Summary};
+
+        let report = Report {
+            version: "0.21.0".into(),
+            summary: Summary::from_findings(&[], 1),
+            findings: vec![],
+        };
+        let html = render_html(&report);
+        assert!(html.contains("@media print"));
+        assert!(html.contains("box-shadow: none"));
+        assert!(html.contains("break-inside: avoid"));
+    }
+
+    #[test]
+    fn sarif_preserves_location_and_rule_index_invariants() {
+        use super::render_sarif;
+        use crate::model::{Report, Summary};
+
+        let findings = vec![
+            Finding {
+                rule_id: "python/added-skip".into(),
+                severity: Severity::Error,
+                language: Language::Python,
+                file: r".\tests\test_api.py".into(),
+                line: 0,
+                message: "skip added".into(),
+                evidence: "@pytest.mark.skip".into(),
+            },
+            Finding {
+                rule_id: "custom/local-check".into(),
+                severity: Severity::Warning,
+                language: Language::Rust,
+                file: "tests/local.rs".into(),
+                line: 14,
+                message: "custom hit".into(),
+                evidence: "BAD".into(),
+            },
+        ];
+        let report = Report {
+            version: "0.21.0".into(),
+            summary: Summary::from_findings(&findings, 2),
+            findings,
+        };
+        let sarif = render_sarif(&report);
+        assert_eq!(sarif["version"], "2.1.0");
+        let run = &sarif["runs"][0];
+        let rules = run["tool"]["driver"]["rules"].as_array().unwrap();
+        let results = run["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+
+        let r0 = &results[0];
+        let idx = r0["ruleIndex"].as_u64().expect("builtin ruleIndex") as usize;
+        assert_eq!(rules[idx]["id"], r0["ruleId"]);
+        let loc0 = &r0["locations"][0]["physicalLocation"];
+        assert_eq!(loc0["artifactLocation"]["uri"], "tests/test_api.py");
+        assert_eq!(loc0["artifactLocation"]["uriBaseId"], "%SRCROOT%");
+        assert_eq!(loc0["region"]["startLine"], 1);
+
+        let r1 = &results[1];
+        assert!(
+            r1.get("ruleIndex").is_none(),
+            "custom rule has no driver index"
+        );
+        let loc1 = &r1["locations"][0]["physicalLocation"];
+        assert_eq!(loc1["artifactLocation"]["uri"], "tests/local.rs");
+        assert_eq!(loc1["region"]["startLine"], 14);
+    }
+
+    #[test]
+    fn hook_format_escapes_newlines_and_quotes_across_all_targets() {
+        use super::{render_hook_for, HookTarget};
+        use crate::model::{Report, Summary};
+
+        let tricky_msg = "line1\nline2\r\n\"quoted\" \\slash";
+        let findings = vec![Finding {
+            rule_id: "rust/added-ignore".into(),
+            severity: Severity::Error,
+            language: Language::Rust,
+            file: "tests/a\"b.rs".into(),
+            line: 7,
+            message: tricky_msg.into(),
+            evidence: "#[ignore]\nfn t() {}".into(),
+        }];
+        let report = Report {
+            version: "0.21.0".into(),
+            summary: Summary::from_findings(&findings, 1),
+            findings,
+        };
+        for target in [HookTarget::Generic, HookTarget::Cursor, HookTarget::Copilot] {
+            let out = render_hook_for(&report, true, target).expect("render hook target");
+            assert!(out.stderr.is_empty(), "{target:?} unexpected stderr");
+            assert_eq!(
+                out.stdout.trim_end_matches('\n').matches('\n').count(),
+                0,
+                "{target:?} stdout must be single-line: {:?}",
+                out.stdout
+            );
+            let parsed: serde_json::Value = serde_json::from_str(&out.stdout)
+                .unwrap_or_else(|e| panic!("{target:?} stdout invalid JSON: {e}: {}", out.stdout));
+            let serialized = parsed.to_string();
+            assert!(
+                serialized.contains("line1"),
+                "{target:?} lost message: {serialized}"
+            );
+            assert!(
+                serialized.contains("\\\"quoted\\\""),
+                "{target:?} did not escape quotes: {serialized}"
+            );
+            assert!(
+                serialized.contains("\\n"),
+                "{target:?} did not escape newline: {serialized}"
+            );
+        }
+        for target in [
+            HookTarget::ClaudeCode,
+            HookTarget::Codex,
+            HookTarget::Gemini,
+        ] {
+            let out = render_hook_for(&report, true, target).expect("render text hook target");
+            assert!(out.stdout.is_empty(), "{target:?} unexpected stdout");
+            assert_eq!(out.exit_code, 2, "{target:?} exit code");
+            assert!(out.stderr.contains(tricky_msg), "{target:?} lost message");
+        }
+        let aider = render_hook_for(&report, true, HookTarget::Aider).expect("render aider");
+        assert!(aider.stderr.is_empty());
+        assert!(aider.stdout.contains(tricky_msg));
     }
 }

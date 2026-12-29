@@ -1,0 +1,26 @@
+# Starter policy for repositories using Gemini CLI and Google Cloud Build.
+# Copy to `testwash.toml` at your repository root and verify with:
+#   testwash --config testwash.toml --list-rules
+#
+# Pair with `examples/cloudbuild.yaml` and the Cloud Build quickstart in `docs/EMBEDDING.md`.
+# Enables opt-in `agent/*` checks for `.gemini/settings.json` and `GEMINI.md` alongside
+# strict test-integrity checks and CI/policy guardrails.
+
+profile = "strict"
+fail_on = "error"
+allow_inline_comments = false
+
+ignore = [
+  "bazel-bin/**",
+  "bazel-out/**",
+  "bazel-testlogs/**",
+  "vendor/**",
+]
+
+[rules]
+"agent/unpinned-mcp-package" = "warn"
+"agent/wildcard-tool-permission" = "warn"
+"agent/hook-disabled" = "error"
+"ci/workflow-weakened" = "error"
+"diff/hidden-unicode" = "error"
+"diff/policy-weakened" = "error"

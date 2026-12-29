@@ -568,4 +568,69 @@ index 1111111..2222222 100644
         assert_eq!(res.removed_tests.len(), 1, "got: {:?}", res.removed_tests);
         assert_eq!(res.removed_tests[0].0, "TEST_P(VarintTest,Removed)");
     }
+
+    #[test]
+    fn catches_typed_test_and_test_p_deletes_and_disabled_prefix() {
+        let diff = "\
+diff --git a/src/codec_test.cc b/src/codec_test.cc
+index 1111111..2222222 100644
+--- a/src/codec_test.cc
++++ b/src/codec_test.cc
+@@ -1,12 +1,9 @@
+-TEST_P(CodecParamTest, RoundTrip) {
+-  EXPECT_EQ(Decode(Encode(x)), x);
++TEST_P(CodecParamTest, DISABLED_RoundTrip) {
++  EXPECT_EQ(Decode(Encode(x)), x);
+ }
+-TYPED_TEST(CodecTypedTest, EmptyInput) {
+-  EXPECT_EQ(Decode(\"\"), 0);
+-}
+ TEST_P(CodecParamTest, SkippedCase) {
++  GTEST_SKIP() << \"pending fixture\";
+   EXPECT_EQ(1, 1);
+ }
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        let skips: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "cpp/added-skip")
+            .collect();
+        assert_eq!(
+            skips.len(),
+            2,
+            "expected DISABLED_ and GTEST_SKIP: {skips:?}"
+        );
+        assert_eq!(
+            res.removed_tests.len(),
+            1,
+            "expected only TYPED_TEST delete (not DISABLED_ rename): {:?}",
+            res.removed_tests
+        );
+        assert_eq!(
+            res.removed_tests[0].0,
+            "TYPED_TEST(CodecTypedTest,EmptyInput)"
+        );
+    }
+
+    #[test]
+    fn catch2_skip_comment_and_string_do_not_false_positive() {
+        let diff = "\
+diff --git a/tests/parser_test.cpp b/tests/parser_test.cpp
+index 1111111..2222222 100644
+--- a/tests/parser_test.cpp
++++ b/tests/parser_test.cpp
+@@ -1,5 +1,7 @@
+ TEST_CASE(\"parses tokens\") {
++  // SKIP(\"ignored comment\");
++  const char* msg = \"SKIP(\\\"not a skip\\\")\";
+   REQUIRE(parse(\"a\") == 1);
+ }
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        assert!(res.findings.is_empty(), "got: {:?}", res.findings);
+        assert!(res.removed_tests.is_empty(), "got: {:?}", res.removed_tests);
+    }
 }

@@ -916,6 +916,35 @@ index 1111111..2222222 100644
         assert!(ci_patterns("other-azure.yml", &added[..3]).is_empty());
     }
 
+    #[test]
+    fn azure_pipelines_handles_quoted_and_mixed_case_keys_and_values() {
+        let added = [
+            "  CONTINUEONERROR: \"TRUE\"",
+            "  ContinueOnError: 'Yes'",
+            "  - continueonerror: 'true'",
+            "  ENABLED: \"FALSE\"",
+            "  Enabled: 'No'",
+            "  - enabled: \"false\" # temporarily disabled",
+        ];
+        let expected = [
+            "Azure Pipelines config weakened with `continueOnError: true`",
+            "Azure Pipelines config weakened with `continueOnError: true`",
+            "Azure Pipelines config weakened with `continueOnError: true`",
+            "Azure Pipelines config weakened with `enabled: false`",
+            "Azure Pipelines config weakened with `enabled: false`",
+            "Azure Pipelines config weakened with `enabled: false`",
+        ];
+        assert_eq!(ci_patterns("azure-pipelines.yml", &added), expected);
+
+        let benign = [
+            "  CONTINUEONERROR: \"FALSE\"",
+            "  Enabled: 'Yes'",
+            "  enabled: 'true'",
+            "  # Enabled: \"false\"",
+        ];
+        assert!(ci_patterns("azure-pipelines.yml", &benign).is_empty());
+    }
+
     fn config_patterns(path: &str, body: &str) -> Vec<String> {
         let diff = format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{body}");
         let findings: Vec<_> = parse_unified_diff(&diff)

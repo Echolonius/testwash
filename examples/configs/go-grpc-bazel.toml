@@ -1,0 +1,31 @@
+# Starter policy for Go + gRPC services built with Bazel.
+# Copy to `testwash.toml` at your repository root and verify with:
+#   testwash --config testwash.toml --list-rules
+#
+# Built-in coverage included automatically in `standard`:
+#   - `go/deleted-test`, `go/added-skip`, `go/assertion-weakened`: `*_test.go` and `//go:build ignore` tags
+#   - `ci/workflow-weakened`: Bazel `BUILD` / `BUILD.bazel` `tags = ["manual"]` and deleted `*_test(` targets
+#   - `diff/hidden-unicode`: Trojan Source bidi overrides and invisible zero-width controls
+#   - `diff/policy-weakened`: prevents weakening `testwash.toml` in the same PR
+
+profile = "standard"
+fail_on = "error"
+allow_inline_comments = false
+
+ignore = [
+  "bazel-bin/**",
+  "bazel-out/**",
+  "bazel-testlogs/**",
+  "third_party/**",
+  "vendor/**",
+  "**/*.pb.go",
+  "**/*_grpc.pb.go",
+]
+
+[rules]
+"go/deleted-test" = "error"
+"go/added-skip" = "error"
+"go/assertion-weakened" = "error"
+"ci/workflow-weakened" = "error"
+"diff/hidden-unicode" = "error"
+"diff/policy-weakened" = "error"
