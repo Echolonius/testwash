@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Weakened AssertJ and FluentAssertions chains (`src/analyzer/java.rs`, `src/analyzer/csharp.rs`):** `java/assertion-weakened` now flags a value check such as `assertThat(x).isEqualTo(y)` that becomes `.isNotNull()`, `.isPresent()`, `.isNotEmpty()` or `.isInstanceOf(...)` on the same subject (#75), and `csharp/assertion-weakened` flags `x.Should().Be(y)` / `.Equal(...)` that becomes `.NotBeNull()`, `.BeOfType<T>()` or the like (#74). A change that still compares the subject elsewhere stays clean.
+
 ## [0.21.0] - 2026-12-29
 
 ### Added

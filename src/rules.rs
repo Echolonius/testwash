@@ -195,7 +195,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "java/assertion-weakened",
         name: "JavaAssertionWeakened",
-        short_description: "Java JUnit assertion (assertEquals / assertNotEquals / assertThat / etc.) was removed",
+        short_description: "Java JUnit assertion (assertEquals / assertNotEquals / assertThat / etc.) was removed, or an AssertJ value check (isEqualTo) was weakened to a presence check (isNotNull / isPresent)",
         default_severity: Severity::Error,
     },
     RuleMeta {
@@ -213,7 +213,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "csharp/assertion-weakened",
         name: "CSharpAssertionWeakened",
-        short_description: "C# test assertion (Assert.Equal / Assert.NotEqual / Assert.AreEqual / etc.) was removed",
+        short_description: "C# test assertion (Assert.Equal / Assert.NotEqual / Assert.AreEqual / etc.) was removed, or a FluentAssertions value check (Should().Be) was weakened to NotBeNull / BeOfType",
         default_severity: Severity::Error,
     },
     RuleMeta {

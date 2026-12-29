@@ -326,10 +326,10 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `go/assertion-weakened` | error | Removed `t.Fatal` / `t.Error` / `require.*` / `assert.*` in `*_test.go` |
 | `java/deleted-test` | error | Deleted Java JUnit test method (`@Test` / `@ParameterizedTest` / `@RepeatedTest` / `@TestFactory` / `@TestTemplate`) |
 | `java/added-skip` | error | Newly added Java JUnit skip annotation (`@Disabled` / `@Ignore`) |
-| `java/assertion-weakened` | error | Removed or weakened Java JUnit assertion (`assertEquals` / `assertNotEquals` / `assertThat` / etc.) |
+| `java/assertion-weakened` | error | Removed or weakened Java JUnit assertion (`assertEquals` / `assertNotEquals` / `assertThat` / etc.), or AssertJ `.isEqualTo` weakened to `.isNotNull` / `.isPresent` |
 | `csharp/deleted-test` | error | Deleted C# test method (`[Fact]` / `[Theory]` / `[Test]` / `[TestCase]` / `[TestMethod]`) |
 | `csharp/added-skip` | error | Newly added C# test skip (`Skip = ...` / `[Ignore]` / `Assert.Ignore`) |
-| `csharp/assertion-weakened` | error | Removed or weakened C# test assertion (`Assert.Equal` / `Assert.NotEqual` / `Assert.AreEqual` / etc.) |
+| `csharp/assertion-weakened` | error | Removed or weakened C# test assertion (`Assert.Equal` / `Assert.NotEqual` / `Assert.AreEqual` / etc.), or FluentAssertions `.Should().Be` weakened to `.NotBeNull` / `.BeOfType` |
 | `ruby/deleted-test` | error | Deleted Ruby Minitest/RSpec test (`def test_*` / `it` / `specify`) |
 | `ruby/added-skip` | error | Newly added Ruby test skip (`skip` / `xit` / `xspecify` / `pending`) |
 | `ruby/assertion-weakened` | error | Removed or weakened Ruby test assertion (`assert_equal` / `assert` / `expect().to`) |
