@@ -1017,6 +1017,94 @@ index 1111111..2222222 100644
         assert!(findings[1].message.contains("py_test("));
     }
 
+    #[test]
+    fn bazel_flags_a_deleted_test_suite_macro() {
+        let removed = |path: &str, body: &str| -> Vec<String> {
+            let diff = format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{body}");
+            parse_unified_diff(&diff)
+                .iter()
+                .flat_map(analyze_test_config)
+                .map(|f| f.evidence)
+                .collect()
+        };
+        assert_eq!(
+            removed(
+                "pkg/BUILD.bazel",
+                "@@ -1,4 +1,1 @@\n load(\":defs.bzl\", \"auth_test_suite\")\n-auth_test_suite(\n-    name = \"auth\",\n-)\n"
+            ),
+            ["auth_test_suite("]
+        );
+        assert_eq!(
+            removed(
+                "pkg/defs.bzl",
+                "@@ -1,5 +1,3 @@\n def auth_tests(name):\n-    native.cc_test(name = name + \"_unit\")\n-    _login_test_suite(name = name + \"_login\")\n     native.cc_library(name = name)\n     return\n"
+            ),
+            [
+                "native.cc_test(name = name + \"_unit\")",
+                "_login_test_suite(name = name + \"_login\")"
+            ]
+        );
+        for body in [
+            // One rule in place of another.
+            "@@ -1,1 +1,1 @@\n-cc_test(name = \"auth\")\n+cc_test_suite(name = \"auth\")\n",
+            // A list of tests that are still there, and the macro's own definition.
+            "@@ -1,2 +0,0 @@\n-test_suite(name = \"all\")\n-def auth_test_suite(name):\n",
+        ] {
+            assert_eq!(removed("pkg/defs.bzl", body), [""; 0], "{body}");
+        }
+    }
+
+    #[test]
+    fn nextest_config_flags_retries_and_a_filter_that_leaves_tests_out() {
+        let added = [
+            "[profile.default]",
+            "retries = 99",
+            "default-filter = 'none()'",
+            "[[profile.ci.overrides]]",
+            "filter = 'test(auth)'",
+            "retries = { backoff = \"fixed\", count = 3, delay = \"1s\" } # flaky",
+            "default-filter = \"not test(auth)\"",
+            "default-filter = 'all() - package(auth)'",
+            "profile.ci.default-filter = '!test(auth)'",
+        ];
+        assert_eq!(
+            added_config(".config/nextest.toml", &added),
+            [
+                "2: retries",
+                "3: default-filter",
+                "6: retries",
+                "7: default-filter",
+                "8: default-filter",
+                "9: default-filter",
+            ]
+        );
+        assert!(added_config("config/other.toml", &added).is_empty());
+        let benign = [
+            "retries = 0",
+            "# retries = 99",
+            "retries = { backoff = \"fixed\", count = 0, delay = \"1s\" }",
+            "default-filter = 'all()'",
+            "default-filter = 'package(auth-core) + test(not_found)'",
+            "filter = 'not test(auth)'",
+            "fail-fast = false",
+            "fail-fast = true",
+            "slow-timeout = \"60s\"",
+        ];
+        assert_eq!(added_config(".config/nextest.toml", &benign), [""; 0]);
+        for (old, new, expected) in [
+            ("retries = 5", "retries = 2", vec![]),
+            ("retries = 2", "retries = 2 # flaky", vec![]),
+            ("retries = 2", "retries = 5", vec!["1: retries"]),
+        ] {
+            let body = format!("@@ -1,1 +1,1 @@\n-{old}\n+{new}\n");
+            assert_eq!(
+                config_patterns(".config/nextest.toml", &body),
+                expected,
+                "{old} -> {new}"
+            );
+        }
+    }
+
     fn ci_patterns(path: &str, added: &[&str]) -> Vec<String> {
         let body: String = added.iter().map(|line| format!("+{line}\n")).collect();
         run_ci(&format!(
@@ -1338,6 +1426,25 @@ index 1111111..2222222 100644
             "4: <skipTests>true</skipTests>",
         ];
         assert_eq!(added_config("app/pom.xml", &added), expected);
+        let plugin = [
+            "<properties><skipTests>true</skipTests></properties>",
+            "<plugin>",
+            "  <artifactId>maven-surefire-plugin</artifactId>",
+            "  <executions><execution><id>default-test</id>",
+            "    <configuration><skipTests>true</skipTests></configuration>",
+            "  </execution></executions>",
+            "  <configuration><skipTests>true</skipTests><!-- <skipTests>true</skipTests> --></configuration>",
+            "</plugin>",
+            "<!-- <configuration><skipTests>true</skipTests></configuration> -->",
+        ];
+        assert_eq!(
+            added_config("pom.xml", &plugin),
+            [
+                "1: <skipTests>true</skipTests>",
+                "5: <skipTests>true</skipTests>",
+                "7: <skipTests>true</skipTests>",
+            ]
+        );
         let benign = [
             "<skipTests>false</skipTests>",
             "<skipTests>${skip.unit}</skipTests>",
@@ -1371,6 +1478,11 @@ index 1111111..2222222 100644
             "tasks.test.enabled=false // flaky",
             "tasks[\"test\"].enabled = false",
             "tasks.getByName(\"test\").enabled = false",
+            "subprojects { tasks.withType<Test>().configureEach { enabled = false } }",
+            "allprojects { tasks.matching { it.name == \"test\" }.configureEach { enabled = false } }",
+            "tasks.matching { it is Test }.all { enabled = false }",
+            "tasks.matching { it.name.endsWith('Test') }.configureEach { it.enabled = false }",
+            "tasks.withType<Test>().matching { it.name != \"slow\" }.configureEach { enabled = false }",
         ] {
             assert_eq!(
                 added_config("build.gradle.kts", &[line]),
@@ -1391,6 +1503,35 @@ index 1111111..2222222 100644
                 "@@ -8,3 +8,5 @@ test {\n     useJUnitPlatform()\n+    exclude '**/*AuthTest*'\n+    enabled = false\n     maxHeapSize = '1G'\n }\n"
             ),
             ["9: exclude", "10: enabled = false"]
+        );
+        let nested = [
+            "subprojects {",
+            "    tasks.withType<Test>().configureEach {",
+            "        useJUnitPlatform()",
+            "        enabled = false",
+            "    }",
+            "    tasks",
+            "        .withType<Test>()",
+            "        .configureEach { isEnabled = false }",
+            "    tasks.matching { it.name == \"integrationTest\" }",
+            "        .configureEach {",
+            "            enabled = false",
+            "        }",
+            "    tasks.matching {",
+            "        it.name in listOf(\"test\", \"slowTest\")",
+            "    }.configureEach {",
+            "        exclude(\"**/*AuthTest*\")",
+            "    }",
+            "}",
+        ];
+        assert_eq!(
+            added_config("build.gradle.kts", &nested),
+            [
+                "4: enabled = false",
+                "8: enabled = false",
+                "11: enabled = false",
+                "16: exclude",
+            ]
         );
     }
 
@@ -1415,6 +1556,14 @@ index 1111111..2222222 100644
             "}",
             "distZip.enabled = false",
             "exclude '**/*.bin'",
+            "subprojects { tasks.withType<Jar>().configureEach { enabled = false } }",
+            "tasks.matching { it.name == 'bootJar' }.configureEach { enabled = false }",
+            "tasks.matching { it.name != 'test' }.configureEach { enabled = false }",
+            "tasks.matching { !(it is Test) }.configureEach { enabled = false }",
+            "tasks.matching { it.name == 'test' }.configureEach { useJUnitPlatform() }",
+            "bootJar { enabled = false }",
+            "tasks.withType<Test>()",
+            "distTar { enabled = false }",
         ];
         assert_eq!(added_config("build.gradle", &benign), [""; 0]);
         assert_eq!(
@@ -1454,6 +1603,66 @@ index 1111111..2222222 100644
                 "@@ -12,2 +12,2 @@ test: build\n \t@echo running\n-\tgo test ./...\n+\t-go test ./...\n"
             ),
             ["13: -"]
+        );
+    }
+
+    #[test]
+    fn makefile_reads_a_continued_recipe_as_one_command() {
+        let added = [
+            "test: build",
+            "\tcargo test \\",
+            "\t\t--locked \\",
+            "\t\t|| true",
+            "\tcargo test --all || \\",
+            "      true",
+            "\t-pytest \\",
+            "\t\ttests/auth \\",
+            "    -q",
+            "\t-python \\",
+            "\t  -m pytest",
+            "\tpytest tests \\",
+            "    --ignore=tests/auth",
+            "unit-test: ; go test ./... \\",
+            "  || exit 0",
+        ];
+        assert_eq!(
+            added_config("Makefile", &added),
+            [
+                "4: || true",
+                "6: || true",
+                "7: -",
+                "11: -",
+                "13: pytest --ignore",
+                "15: || exit 0",
+            ]
+        );
+        assert_eq!(
+            config_patterns(
+                "Makefile",
+                "@@ -4,3 +4,4 @@ test: build\n \tcargo test \\\n-\t\t--locked\n+\t\t--locked \\\n+\t\t|| true\n lint:\n"
+            ),
+            ["6: || true"]
+        );
+        let benign = [
+            "test:",
+            "\ttrue \\",
+            "\t\t&& cargo test",
+            "\tcargo test \\",
+            "\t\t--locked",
+            "\t-rm -rf \\",
+            "\t\ttest pytest",
+            "clean:",
+            "\trm -rf \\",
+            "    target || true",
+        ];
+        assert_eq!(added_config("Makefile", &benign), [""; 0]);
+        // The failure was ignored before: the edit only adds an argument.
+        assert_eq!(
+            config_patterns(
+                "Makefile",
+                "@@ -4,2 +4,3 @@ test: build\n \t-cargo test \\\n-\t\t--locked\n+\t\t--locked \\\n+\t\t--all\n"
+            ),
+            [""; 0]
         );
     }
 

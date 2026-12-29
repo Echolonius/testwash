@@ -445,5 +445,6 @@ rename to tests/test_auth.py.bak
         ));
         assert!(crate::diff::is_test_config_path(r"services\grpc\BUILD"));
         assert!(!crate::diff::is_test_config_path("services/grpc/build.sh"));
+        assert!(crate::diff::is_test_config_path(".config/nextest.toml"));
     }
 }
