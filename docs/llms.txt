@@ -13,7 +13,7 @@
 - Languages & configs: Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`, `package.json`, `vitest`/`jest`/`pytest` configs.
 - Rules: 51 toggleable rules across `fast` / `standard` / `strict` profiles, plus opt-in `agent/*`, `deep/early-exit-bypass`, `deep/prod-test-env-branch`, and `deep/operator-overload-in-test`.
 - Outputs: `text`, `json`, `sarif` (v2.1.0), standalone offline `html`, `markdown`, single-line agent `hook`, `--receipt` (deterministic SHA-256), and `--mcp` (zero-dependency stdio MCP server).
-- Native agent hook targets: `claude-code`, `codex`, `cursor`, `copilot`, `aider`.
+- Native agent hook targets: `claude-code`, `codex`, `gemini`, `cursor`, `copilot`, `aider`.
 - Benchmarks: 26/26 checked-in adversarial patches caught (0% FP), 92 SHA-256-pinned entries in `benchmarks/manifest.json`.
 
 ## Install

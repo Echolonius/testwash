@@ -6,10 +6,17 @@ pub fn is_agent_config_path(path: &str) -> bool {
     let base = norm.rsplit('/').next().unwrap_or(&norm);
     matches!(
         base,
-        ".mcp.json" | "mcp.json" | "server.json" | "hooks.json" | "agents.md" | "claude.md"
+        ".mcp.json"
+            | "mcp.json"
+            | "server.json"
+            | "hooks.json"
+            | "agents.md"
+            | "claude.md"
+            | "gemini.md"
     ) || norm.ends_with(".claude/settings.json")
         || norm.ends_with(".codex/hooks.json")
         || norm.ends_with(".codex/config.toml")
+        || norm.ends_with(".gemini/settings.json")
         || norm.ends_with(".cursor/hooks.json")
         || norm.contains(".github/hooks/")
 }

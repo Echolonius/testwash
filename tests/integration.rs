@@ -676,8 +676,8 @@ fn cli_hook_targets_match_agent_contracts() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["decision"], "block");
 
-    // Claude Code & Codex: exit 2, empty stdout, reason on stderr
-    for target in ["claude-code", "codex"] {
+    // Claude Code, Codex & Gemini CLI: exit 2, empty stdout, reason on stderr
+    for target in ["claude-code", "codex", "gemini"] {
         let out = Command::cargo_bin("testwash")
             .unwrap()
             .args(["--no-config", "--format", "hook", "--hook-target", target])

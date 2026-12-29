@@ -95,6 +95,7 @@ pub enum HookTarget {
     Generic,
     ClaudeCode,
     Codex,
+    Gemini,
     Cursor,
     Copilot,
     Aider,
@@ -115,7 +116,7 @@ pub fn render_hook_for(report: &Report, blocked: bool, target: HookTarget) -> Re
             stderr: String::new(),
             exit_code: if blocked { 1 } else { 0 },
         }),
-        HookTarget::ClaudeCode | HookTarget::Codex => {
+        HookTarget::ClaudeCode | HookTarget::Codex | HookTarget::Gemini => {
             if blocked {
                 Ok(HookRendered {
                     stdout: String::new(),

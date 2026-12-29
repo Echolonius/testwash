@@ -18,7 +18,7 @@ For exact JSON schema definitions, see [`docs/SCHEMAS.md`](SCHEMAS.md). For agen
 | :---: | --- |
 | `0` | Clean, or findings stayed within configured thresholds (`--fail-on`, `--max-errors`, `--max-warnings`) and `--fail-on-truncated` did not trigger. |
 | `1` | Policy gate failed (threshold exceeded, or `--fail-on-truncated` triggered on `diff/line-truncated`). |
-| `2` | Operational error (invalid config/flags, unreadable diff, or unknown rule ID), or agent-specific block contract (`--hook-target claude-code` / `codex` / `cursor` — see [`docs/HOOKS.md`](HOOKS.md)). |
+| `2` | Operational error (invalid config/flags, unreadable diff, or unknown rule ID), or agent-specific block contract (`--hook-target claude-code` / `codex` / `gemini` / `cursor` — see [`docs/HOOKS.md`](HOOKS.md)). |
 
 Key enterprise-facing flags treated as stable interfaces:
 - `--no-evidence`: Redacts `evidence` to `"[redacted]"` and replaces `message` with the rule's static `short_description` (or a generic placeholder for custom rules) across all output formats while preserving `rule_id`, `severity`, `language`, `file`, `line`, summary counts, and `schemas/report.schema.json` conformance.
