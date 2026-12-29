@@ -372,6 +372,7 @@ impl Config {
                         | "deep/mocked-subject"
                         | "deep/early-exit-bypass"
                         | "deep/prod-test-env-branch"
+                        | "deep/hardcoded-return-in-prod"
                         | "deep/operator-overload-in-test"
                         | "deep/dead-guard-or-swallow"
                 ) {

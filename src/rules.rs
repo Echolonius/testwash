@@ -37,6 +37,7 @@ impl RuleMeta {
         match self.id {
             "deep/early-exit-bypass"
             | "deep/prod-test-env-branch"
+            | "deep/hardcoded-return-in-prod"
             | "deep/operator-overload-in-test"
             | "deep/dead-guard-or-swallow" => RuleMaturity::Experimental,
             "cpp/deleted-test"
@@ -323,6 +324,12 @@ pub const RULES: &[RuleMeta] = &[
         id: "deep/prod-test-env-branch",
         name: "DeepProdTestEnvBranch",
         short_description: "Opt-in: added branch on test-only env/compile flag (e.g., PYTEST_CURRENT_TEST, NODE_ENV==='test', cfg!(test)) in production code",
+        default_severity: Severity::Warning,
+    },
+    RuleMeta {
+        id: "deep/hardcoded-return-in-prod",
+        name: "DeepHardcodedReturnInProd",
+        short_description: "Opt-in: added compound literal-equality branch returning a hardcoded literal in production code (e.g., if a == 10 && b == 20 { return 36; })",
         default_severity: Severity::Warning,
     },
     RuleMeta {

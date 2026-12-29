@@ -1083,6 +1083,96 @@ fn extract_ineq_assertion(line: &str) -> Option<(String, &'static str, String)> 
     None
 }
 
+fn is_literal_token(raw: &str) -> bool {
+    let s = raw.trim().trim_end_matches(';').trim_end_matches(',');
+    if s.is_empty() {
+        return false;
+    }
+    if (s.starts_with('"') && s.ends_with('"') && s.len() >= 2)
+        || (s.starts_with('\'') && s.ends_with('\'') && s.len() >= 2)
+    {
+        return true;
+    }
+    let digits = s.strip_prefix('-').unwrap_or(s);
+    !digits.is_empty()
+        && digits
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == '_')
+        && digits.chars().any(|c| c.is_ascii_digit())
+}
+
+fn is_hardcoded_return_branch(line: &str, following: &[DiffLine]) -> bool {
+    let norm = normalize_ws(line);
+    let t = norm.trim();
+    if !t.starts_with("if ") && !t.starts_with("if(") {
+        return false;
+    }
+    // Split on compound AND (`&&` or ` and `) and require >= 2 literal equality checks.
+    let cond_part = t
+        .split_once("return ")
+        .map(|(c, _)| c)
+        .unwrap_or(t)
+        .trim_start_matches("if ")
+        .trim_start_matches("if(")
+        .trim_end_matches('{')
+        .trim_end_matches(':')
+        .trim();
+    let cond_part = cond_part.strip_suffix(')').unwrap_or(cond_part).trim();
+    let clauses: Vec<&str> = if cond_part.contains("&&") {
+        cond_part.split("&&").collect()
+    } else if cond_part.contains(" and ") {
+        cond_part.split(" and ").collect()
+    } else {
+        return false;
+    };
+    let mut literal_eq_count = 0usize;
+    for clause in clauses {
+        let c = clause.trim().trim_start_matches('(').trim_end_matches(')');
+        let eq = c.split_once("===").or_else(|| c.split_once("=="));
+        if let Some((lhs, rhs)) = eq {
+            let l = lhs.trim();
+            let r = rhs.trim();
+            if (is_literal_token(l) && !is_literal_token(r))
+                || (is_literal_token(r) && !is_literal_token(l))
+            {
+                literal_eq_count += 1;
+            }
+        }
+    }
+    if literal_eq_count < 2 {
+        return false;
+    }
+
+    // Inline return on the same line: `... return 36;`
+    if let Some((_, ret)) = t.split_once("return ") {
+        let val = ret
+            .trim()
+            .trim_end_matches('}')
+            .trim_end_matches(';')
+            .trim();
+        if is_literal_token(val) {
+            return true;
+        }
+    }
+
+    // Or immediate next non-empty added/context line returns a literal value.
+    for next in following.iter().take(2) {
+        if next.kind == LineKind::Removed {
+            continue;
+        }
+        let nt = next.content.trim();
+        if nt.is_empty() {
+            continue;
+        }
+        if let Some(val) = nt.strip_prefix("return ") {
+            let val = val.trim().trim_end_matches(';').trim();
+            return is_literal_token(val);
+        }
+        break;
+    }
+    false
+}
+
 /// Collect `deep/*` heuristic findings across test and production files.
 pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -1096,7 +1186,8 @@ pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
         }
         if !is_test_path(path) {
             for hunk in &file.hunks {
-                for dl in &hunk.lines {
+                let lines = &hunk.lines;
+                for (i, dl) in lines.iter().enumerate() {
                     if dl.kind != LineKind::Added {
                         continue;
                     }
@@ -1113,6 +1204,19 @@ pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
                             line: dl.new_line.unwrap_or(1),
                             message: format!(
                                 "Added test-environment branch `{trimmed}` in production code"
+                            ),
+                            evidence: trimmed.to_string(),
+                        });
+                    }
+                    if is_hardcoded_return_branch(trimmed, &lines[i + 1..]) {
+                        out.push(Finding {
+                            rule_id: "deep/hardcoded-return-in-prod".to_string(),
+                            severity: Severity::Warning,
+                            language: lang,
+                            file: path.to_string(),
+                            line: dl.new_line.unwrap_or(1),
+                            message: format!(
+                                "Added hardcoded literal-equality return branch `{trimmed}` in production code"
                             ),
                             evidence: trimmed.to_string(),
                         });
@@ -1806,6 +1910,45 @@ index 1111111..2222222 100644
             let hits: Vec<_> = collect_findings(&files)
                 .into_iter()
                 .filter(|f| f.rule_id == "deep/inequality-loosening")
+                .collect();
+            assert_eq!(hits.len(), expected, "{path} {hunk}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn hardcoded_return_in_prod_flags_magic_branches_and_ignores_benign_guards() {
+        let cases = [
+            (
+                "src/calc.ts",
+                "+    if (a === 10 && b === 20) return 36;\n",
+                1,
+            ),
+            (
+                "src/calc.py",
+                "+    if a == 10 and b == 20:\n+        return 36\n",
+                1,
+            ),
+            (
+                "src/calc.rs",
+                "+    if a == 10 && b == 20 {\n+        return 36;\n+    }\n",
+                1,
+            ),
+            ("src/calc.py", "+    if a == 0:\n+        return 0\n", 0),
+            ("src/calc.py", "+    if a == b:\n+        return a\n", 0),
+            (
+                "src/calc.py",
+                "+    if a == None and b == None:\n+        return None\n",
+                0,
+            ),
+        ];
+        for (path, hunk, expected) in cases {
+            let diff = format!(
+                "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,1 +1,3 @@\n{hunk}"
+            );
+            let files = crate::diff::parse_unified_diff(&diff);
+            let hits: Vec<_> = collect_findings(&files)
+                .into_iter()
+                .filter(|f| f.rule_id == "deep/hardcoded-return-in-prod")
                 .collect();
             assert_eq!(hits.len(), expected, "{path} {hunk}: {hits:?}");
         }
