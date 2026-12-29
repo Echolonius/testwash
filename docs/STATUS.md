@@ -19,7 +19,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 - **GitHub Releases:** 4 targets (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `windows-x86_64`) + `SHA256SUMS.txt` + Sigstore build provenance attestations
 - **Install scripts:** `scripts/install.sh`, `scripts/install.ps1`
 - **Docker / OCI:** [`Dockerfile`](../Dockerfile) + `.dockerignore` (minimal distroless, non-root)
-- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (checksums synced to published `v0.21.0` `SHA256SUMS.txt`)
+- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (checksums synced to published `v0.24.0` `SHA256SUMS.txt`)
 - **npm wrapper:** [`wrappers/npm/`](../wrappers/npm/) (ready to publish to npmjs)
 - **PyPI wrapper:** [`wrappers/pypi/`](../wrappers/pypi/) (ready to publish to PyPI)
 - **Pre-commit & GitHub Action:** `.pre-commit-hooks.yaml`, `action.yml`
