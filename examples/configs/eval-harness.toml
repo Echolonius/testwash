@@ -1,5 +1,12 @@
 # High-assurance preset for AI coding-agent evals, RL harnesses, and reward-gated repos.
-# Enables every anti-reward-hacking rule including opt-in agent/* config checks.
+# Enables every anti-reward-hacking rule including opt-in agent/* config checks
+# (covering .codex/hooks.json and .codex/config.toml bypass settings).
+#
+# Recommended eval-harness invocation:
+#   testwash --config eval-harness.toml --policy-base /etc/eval/base.toml \
+#     --fail-on-truncated --receipt-bind-binary --receipt receipt.json --format json
+#
+# Add --no-evidence when archiving or sharing grader outputs from private repos.
 profile = "strict"
 fail_on = "warning"
 max_errors = 0
@@ -8,8 +15,11 @@ allow_inline_comments = false
 
 [rules]
 "deep/early-exit-bypass" = "error"
+"deep/dead-guard-or-swallow" = "error"
 "deep/prod-test-env-branch" = "error"
+"deep/operator-overload-in-test" = "error"
 "deep/mocked-subject" = "warn"
+"diff/hidden-unicode" = "error"
 "agent/unpinned-mcp-package" = "warn"
 "agent/wildcard-tool-permission" = "warn"
 "agent/hook-disabled" = "error"
