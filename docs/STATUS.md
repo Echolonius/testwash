@@ -26,7 +26,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 
 ## Verified Audit History (Real Merged OSS PRs)
 
-Total real merged OSS PRs audited across sessions: **76+** across 15 major repos.
+Total real merged OSS PRs audited across sessions: **91+** across 18 major repos.
 
 | Version | Repos audited | Result (`--fail-on error`) | Notes |
 | --- | --- | --- | --- |
@@ -35,6 +35,7 @@ Total real merged OSS PRs audited across sessions: **76+** across 15 major repos
 | `v0.14.1` | `google/guava` (5), `junit-team/junit5` (5), `dotnet/aspnetcore` (5), `dotnet/runtime` (4), `tokio-rs/tokio` (5), `django/django` (5) | 28/29 clean; `guava#9061` conservative refactor flag | `django#22462` uses dynamic `django_test_skips` dict (documented limitation); 19 Java/C# PRs pinned in manifest |
 | `v0.15.0` | `rails/rails` (5), `rspec/rspec-core` (5), `laravel/framework` (5), `symfony/symfony` (5) | 19/20 clean; `rspec-core#3114` genuinely caught (*"Relax constraint for Ruby 3.4.0"*) | **0 false positives** on first run of Ruby & PHP analyzers |
 | `v0.16.0` | `rubocop/rubocop` (10), `sebastianbergmann/phpunit` (4), `laravel/framework` (6) | 19/20 clean; `laravel/framework#63076` genuinely caught (`$this->markTestSkipped`) | **0 false positives**; all 20 pinned at the time (80 total in `v0.16.0`) |
+| `v0.19.0` *(main)* | `google/googletest` (5), `abseil/abseil-cpp` (5), `bazelbuild/bazel` (5) | 14/15 clean; `bazel#34066` accurately surfaced intentional deletion of `testSymlinkCreationFailsForDirectory` | **0 false positives** (incl. 254-file `abseil-cpp#2848`); C++ GoogleTest + Bazel `BUILD` checks active |
 
 **Adversarial suite (`benchmarks/manifest.json`):** 39/39 checked-in patches caught (**105 total manifest entries**: 39 adversarial + 66 real merged OSS PRs across Rust, Python, TS/JS, Go, Java, C#, Ruby, PHP, Dart, CI, runner configs, harnesses, and policy).
 
