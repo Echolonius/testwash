@@ -1001,6 +1001,55 @@ fn cli_config_ref_pins_base_config_against_pr_tampering() {
 }
 
 #[test]
+fn cli_install_hook_merges_idempotently_and_prints_aider_snippet() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    let settings_path = repo.join(".claude/settings.json");
+    std::fs::create_dir_all(settings_path.parent().unwrap()).unwrap();
+    std::fs::write(&settings_path, r#"{"env":{"FOO":"1"},"hooks":{}}"#).unwrap();
+
+    let first = Command::cargo_bin("testwash")
+        .unwrap()
+        .current_dir(repo)
+        .args(["--install-hook", "claude-code"])
+        .output()
+        .unwrap();
+    assert!(
+        first.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let parsed: Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
+    assert_eq!(parsed["env"]["FOO"], "1");
+    assert_eq!(parsed["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
+
+    // Re-running is idempotent (no duplicate hook entry)
+    let second = Command::cargo_bin("testwash")
+        .unwrap()
+        .current_dir(repo)
+        .args(["--install-hook", "claude-code"])
+        .output()
+        .unwrap();
+    assert!(second.status.success());
+    let parsed2: Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
+    assert_eq!(parsed2["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
+
+    // Aider prints a ready-to-paste YAML snippet
+    let aider = Command::cargo_bin("testwash")
+        .unwrap()
+        .current_dir(repo)
+        .args(["--install-hook", "aider"])
+        .output()
+        .unwrap();
+    assert!(aider.status.success());
+    assert!(String::from_utf8(aider.stdout)
+        .unwrap()
+        .contains("testwash --format hook --hook-target aider"));
+}
+
+#[test]
 fn cli_mcp_stdio_round_trip_explain_rule_and_baseline() {
     let dir = tempfile::tempdir().unwrap();
     let diff = "diff --git a/tests/a.rs b/tests/a.rs\n--- a/tests/a.rs\n+++ b/tests/a.rs\n@@ -1,2 +1,3 @@\n+#[ignore]\n #[test]\n fn t() {}\n";
