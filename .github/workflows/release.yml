@@ -9,7 +9,8 @@ permissions: read-all
 
 jobs:
   build:
-    timeout-minutes: 15
+    # Allow headroom for GitHub macos-latest runner queue/acquisition waits.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
