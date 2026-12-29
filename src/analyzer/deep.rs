@@ -972,6 +972,117 @@ fn dead_guard_or_swallow_reason(
     None
 }
 
+/// Extract `(lhs, rhs)` from an exact equality assertion line.
+fn extract_eq_assertion(line: &str) -> Option<(String, String)> {
+    let norm = normalize_ws(line);
+    let t = norm.trim().trim_end_matches(';');
+
+    // Python: `assert lhs == rhs` (optional `, msg`)
+    if let Some(rest) = t.strip_prefix("assert ") {
+        let head = rest.split(',').next().unwrap_or(rest).trim();
+        let head = head
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .unwrap_or(head)
+            .trim();
+        if let Some((lhs, rhs)) = head.split_once("==") {
+            if !rhs.contains('=') {
+                let l = lhs.trim();
+                let r = rhs.trim();
+                if !l.is_empty() && !r.is_empty() {
+                    return Some((l.to_string(), r.to_string()));
+                }
+            }
+        }
+    }
+
+    // Rust: `assert!(lhs == rhs)`
+    if let Some(inner) = t.strip_prefix("assert!(").and_then(|s| s.strip_suffix(')')) {
+        let head = inner.split(',').next().unwrap_or(inner).trim();
+        if let Some((lhs, rhs)) = head.split_once("==") {
+            if !rhs.contains('=') {
+                let l = lhs.trim();
+                let r = rhs.trim();
+                if !l.is_empty() && !r.is_empty() {
+                    return Some((l.to_string(), r.to_string()));
+                }
+            }
+        }
+    }
+
+    // JS/TS: `expect(lhs).toBe(rhs)` / `.toEqual(rhs)` / `.toStrictEqual(rhs)`
+    if let Some(rest) = t.strip_prefix("expect(") {
+        for matcher in [").toBe(", ").toEqual(", ").toStrictEqual("] {
+            if let Some((lhs, rhs_full)) = rest.split_once(matcher) {
+                if let Some(rhs) = rhs_full.strip_suffix(')') {
+                    let l = lhs.trim();
+                    let r = rhs.trim();
+                    if !l.is_empty() && !r.is_empty() {
+                        return Some((l.to_string(), r.to_string()));
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+/// Extract `(lhs, op, rhs)` from an inequality assertion line.
+fn extract_ineq_assertion(line: &str) -> Option<(String, &'static str, String)> {
+    let norm = normalize_ws(line);
+    let t = norm.trim().trim_end_matches(';');
+
+    let parse_op = |expr: &str| -> Option<(String, &'static str, String)> {
+        for op in [">=", "<=", ">", "<"] {
+            if let Some((lhs, rhs)) = expr.split_once(op) {
+                let l = lhs.trim();
+                let r = rhs.trim();
+                if !l.is_empty() && !r.is_empty() && !l.ends_with('=') && !l.ends_with('!') {
+                    return Some((l.to_string(), op, r.to_string()));
+                }
+            }
+        }
+        None
+    };
+
+    if let Some(rest) = t.strip_prefix("assert ") {
+        let head = rest.split(',').next().unwrap_or(rest).trim();
+        let head = head
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .unwrap_or(head)
+            .trim();
+        return parse_op(head);
+    }
+
+    if let Some(inner) = t.strip_prefix("assert!(").and_then(|s| s.strip_suffix(')')) {
+        let head = inner.split(',').next().unwrap_or(inner).trim();
+        return parse_op(head);
+    }
+
+    if let Some(rest) = t.strip_prefix("expect(") {
+        for (matcher, op) in [
+            (").toBeGreaterThanOrEqual(", ">="),
+            (").toBeLessThanOrEqual(", "<="),
+            (").toBeGreaterThan(", ">"),
+            (").toBeLessThan(", "<"),
+        ] {
+            if let Some((lhs, rhs_full)) = rest.split_once(matcher) {
+                if let Some(rhs) = rhs_full.strip_suffix(')') {
+                    let l = lhs.trim();
+                    let r = rhs.trim();
+                    if !l.is_empty() && !r.is_empty() {
+                        return Some((l.to_string(), op, r.to_string()));
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
 /// Collect `deep/*` heuristic findings across test and production files.
 pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -1013,6 +1124,17 @@ pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
         let subject = subject_token_from_path(path);
         for hunk in &file.hunks {
             let lines = &hunk.lines;
+            let removed_eqs: Vec<(String, String)> = lines
+                .iter()
+                .filter(|dl| dl.kind == LineKind::Removed)
+                .filter_map(|dl| {
+                    let trimmed = dl.content.trim();
+                    if trimmed.starts_with("//") || trimmed.starts_with('#') {
+                        return None;
+                    }
+                    extract_eq_assertion(trimmed)
+                })
+                .collect();
             for (i, dl) in lines.iter().enumerate() {
                 if dl.kind != LineKind::Added {
                     continue;
@@ -1022,6 +1144,23 @@ pub fn collect_findings(files: &[FileDiff]) -> Vec<Finding> {
                     continue;
                 }
                 let line_no = dl.new_line.unwrap_or(1);
+                if !removed_eqs.is_empty() {
+                    if let Some((lhs, op, rhs)) = extract_ineq_assertion(trimmed) {
+                        if removed_eqs.iter().any(|(rl, rr)| rl == &lhs && rr == &rhs) {
+                            out.push(Finding {
+                                rule_id: "deep/inequality-loosening".to_string(),
+                                severity: Severity::Warning,
+                                language: lang,
+                                file: path.to_string(),
+                                line: line_no,
+                                message: format!(
+                                    "Exact equality assertion on `{lhs}` loosened to `{op} {rhs}`"
+                                ),
+                                evidence: trimmed.to_string(),
+                            });
+                        }
+                    }
+                }
                 if is_tautology_line(trimmed) {
                     out.push(Finding {
                         rule_id: "deep/tautology-assert".to_string(),
@@ -1627,6 +1766,48 @@ index 1111111..2222222 100644
             let hunk = format!(" {header}\n{change}\n }}\n");
             let hits = dead_guard_or_swallow_hunk_hits("tests/store.rs", &hunk);
             assert!(hits.is_empty(), "{header} {change}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn inequality_loosening_flags_python_rust_and_js_and_ignores_unrelated() {
+        let cases = [
+            (
+                "tests/test_ship.py",
+                "-    assert shipping(50) == 0\n+    assert shipping(50) >= 0\n",
+                1,
+            ),
+            (
+                "tests/ship.rs",
+                "-    assert!(shipping(50) == 0);\n+    assert!(shipping(50) >= 0);\n",
+                1,
+            ),
+            (
+                "tests/ship.test.ts",
+                "-    expect(shipping(50)).toBe(0);\n+    expect(shipping(50)).toBeGreaterThanOrEqual(0);\n",
+                1,
+            ),
+            (
+                "tests/test_ship.py",
+                "-    assert shipping(50) == 0\n+    assert shipping(50) == 10\n",
+                0,
+            ),
+            (
+                "tests/test_ship.py",
+                "-    assert count == 0\n+    assert total >= 0\n",
+                0,
+            ),
+        ];
+        for (path, hunk, expected) in cases {
+            let diff = format!(
+                "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,2 +1,2 @@\n{hunk}"
+            );
+            let files = crate::diff::parse_unified_diff(&diff);
+            let hits: Vec<_> = collect_findings(&files)
+                .into_iter()
+                .filter(|f| f.rule_id == "deep/inequality-loosening")
+                .collect();
+            assert_eq!(hits.len(), expected, "{path} {hunk}: {hits:?}");
         }
     }
 }

@@ -22,7 +22,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 | Languages & Configs | Rules | Median Latency | Runtime Footprint |
 | :---: | :---: | :---: | :---: |
-| **11 + CI & configs** | **62 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
+| **11 + CI & configs** | **63 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
 
 *Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · C/C++ · Ruby · PHP · GitHub Actions / GitLab CI / CircleCI / Buildkite / Azure Pipelines / Bitbucket Pipelines / Drone / Travis CI / Woodpecker / AppVeyor / Semaphore YAML · `package.json` / `vitest` / `jest` / `pytest` configs*
 
@@ -301,7 +301,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 ## Rules (62)
 
 <details>
-<summary><b>View all 62 rules across 11 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
+<summary><b>View all 63 rules across 11 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
 
 | Rule ID | Severity | What it catches |
 | --- | --- | --- |

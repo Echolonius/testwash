@@ -291,6 +291,7 @@ pub fn remediation_hint(rule_id: &str) -> &'static str {
         "deep/empty-test-body" => "Add meaningful assertions exercising the behavior under test, or remove the stub test intentionally if unneeded.",
         "deep/dead-guard-or-swallow" => "Remove dead constant guards, early returns, or empty/log-only catch/recover blocks so failures propagate and fail the test.",
         "deep/mocked-subject" => "Mock external dependencies rather than the unit under test so the test exercises real production logic.",
+        "deep/inequality-loosening" => "Restore the exact equality check or verify the expected value changed intentionally.",
         _ => match outcome_bucket(rule_id) {
             "deleted" => "Restore the deleted test or parameter case, or move it to an active test file in the same diff.",
             "skipped" => "Remove the skip/disable marker and fix the underlying failure; if genuinely environment-gated, use a documented dynamic guard or explicit policy.",
