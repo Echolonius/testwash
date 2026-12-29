@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Skipped tests in build files (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now scans `pom.xml` (`skipTests`, `skipITs`, `maven.test.skip` set to `true`) (#66), `*.gradle` / `*.gradle.kts` (a test task with `enabled = false` or `exclude`, and `-x test`) (#65), and the test targets of `Makefile` / `*.mk` (`|| true`, `|| exit 0`, `-cargo test`, a recipe that only runs `true`, runner skip flags) (#67). `diff/hidden-unicode` covers these files too.
+
 ## [0.21.0] - 2026-12-29
 
 ### Added

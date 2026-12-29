@@ -117,6 +117,11 @@ fn is_weakening_ci_line(provider: Provider, line: &str) -> Option<&'static str> 
             return Some("if: false");
         }
     }
+    weakening_command(&lower)
+}
+
+/// A shell command, in lower case, that hides a failure or leaves tests out.
+fn weakening_command(lower: &str) -> Option<&'static str> {
     if lower.contains("|| true") || lower.contains("||true") {
         Some("|| true")
     } else if lower.contains("|| exit 0") || lower.contains("||exit 0") {
@@ -284,9 +289,208 @@ fn is_weakening_pytest_config_line(line: &str) -> Option<&'static str> {
     }
 }
 
+/// What the lines above say about a line of a build file. It is fed every line of the new side
+/// of a hunk, in order.
+#[derive(Default)]
+struct BuildScope {
+    in_comment: bool,
+    /// Gradle: the open blocks, true for one that configures a test task.
+    blocks: Vec<bool>,
+    /// Make: whether a recipe line here belongs to a test target.
+    in_test_target: bool,
+}
+
+impl BuildScope {
+    fn maven(&mut self, line: &str) -> Option<&'static str> {
+        let mut code = String::new();
+        let mut rest = line;
+        loop {
+            let marker = if self.in_comment { "-->" } else { "<!--" };
+            let (text, after) = match rest.split_once(marker) {
+                Some((text, after)) => (text, Some(after)),
+                None => (rest, None),
+            };
+            if !self.in_comment {
+                code.extend(text.chars().filter(|c| !c.is_whitespace()));
+            }
+            let Some(after) = after else { break };
+            self.in_comment = !self.in_comment;
+            rest = after;
+        }
+        [
+            "<skipTests>true</skipTests>",
+            "<skipITs>true</skipITs>",
+            "<maven.test.skip>true</maven.test.skip>",
+        ]
+        .into_iter()
+        .find(|element| code.contains(element))
+    }
+
+    fn gradle(&mut self, line: &str) -> Option<&'static str> {
+        let mut found = None;
+        let mut statement = String::new();
+        let mut quote = None;
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            if self.in_comment {
+                if c == '*' && chars.next_if_eq(&'/').is_some() {
+                    self.in_comment = false;
+                }
+                continue;
+            }
+            if let Some(q) = quote {
+                statement.push(c);
+                if c == '\\' {
+                    statement.extend(chars.next());
+                } else if c == q {
+                    quote = None;
+                }
+                continue;
+            }
+            match c {
+                '/' if chars.peek() == Some(&'/') => break,
+                '/' if chars.next_if_eq(&'*').is_some() => self.in_comment = true,
+                '{' => {
+                    self.blocks.push(is_gradle_test_task(&statement));
+                    statement.clear();
+                }
+                '}' | ';' => {
+                    found = found.or(self.gradle_statement(&statement));
+                    statement.clear();
+                    if c == '}' {
+                        self.blocks.pop();
+                    }
+                }
+                _ => {
+                    if c == '"' || c == '\'' {
+                        quote = Some(c);
+                    }
+                    statement.push(c);
+                }
+            }
+        }
+        found.or(self.gradle_statement(&statement))
+    }
+
+    fn gradle_statement(&self, statement: &str) -> Option<&'static str> {
+        let words: Vec<&str> = statement
+            .split(|c: char| c.is_whitespace() || "'\",()[]".contains(c))
+            .filter(|word| !word.is_empty())
+            .collect();
+        if words.windows(2).any(|pair| {
+            pair[0] == "-x" && is_test_task_name(pair[1].rsplit(':').next().unwrap_or(""))
+        }) {
+            return Some("-x test");
+        }
+        let in_test_task = self.blocks.last() == Some(&true);
+        let statement = statement.trim();
+        // `enabled = false`, `enabled false` and `setEnabled(false)`, here or on a named task.
+        if let Some(target) = statement.trim_end_matches(')').strip_suffix("false") {
+            let target = target.trim_end_matches([' ', '=', '(']);
+            let (task, property) = target.rsplit_once('.').unwrap_or(("it", target));
+            if matches!(property, "enabled" | "isEnabled" | "setEnabled")
+                && (is_gradle_test_task(task) || (in_test_task && matches!(task, "it" | "this")))
+            {
+                return Some("enabled = false");
+            }
+        }
+        (in_test_task && words.first() == Some(&"exclude")).then_some("exclude")
+    }
+
+    fn make(&mut self, line: &str) -> Option<&'static str> {
+        if let Some(recipe) = line.strip_prefix('\t') {
+            return self
+                .in_test_target
+                .then(|| weakening_recipe(recipe))
+                .flatten();
+        }
+        if line.starts_with([' ', '#']) {
+            return None;
+        }
+        let (targets, rest) = line.split_once(':')?;
+        if targets.contains('=') || rest.trim_start_matches(':').starts_with('=') {
+            return None;
+        }
+        self.in_test_target = targets.split_whitespace().any(is_make_test_target);
+        let (_, recipe) = rest.split_once(';')?;
+        self.in_test_target
+            .then(|| weakening_recipe(recipe))
+            .flatten()
+    }
+}
+
+fn is_test_task_name(name: &str) -> bool {
+    (name == "test" || name.ends_with("Test"))
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// What stands before `{` or `.enabled`: `test`, `tasks.test`, `tasks.named("test")`,
+/// `tasks.withType<Test>().configureEach`, `task slowTest(type: Test)`.
+fn is_gradle_test_task(expression: &str) -> bool {
+    let compact: String = expression.split_whitespace().collect();
+    if ["<Test>", "(Test)", "Test::class", "type:Test)"]
+        .iter()
+        .any(|kind| compact.contains(kind))
+    {
+        return true;
+    }
+    let named = ["named(", "getByName(", "tasks["]
+        .iter()
+        .find_map(|call| compact.split_once(call));
+    let name = match named {
+        Some((_, name)) => name
+            .trim_start_matches(['"', '\''])
+            .split(['"', '\''])
+            .next()
+            .unwrap_or(""),
+        None => compact.rsplit('.').next().unwrap_or(""),
+    };
+    is_test_task_name(name)
+}
+
+/// `test`, `unit-test` or `test_all`, but not `test-clean` or `test-deps`, whose recipes run no test.
+fn is_make_test_target(name: &str) -> bool {
+    let parts = || name.split(['-', '_', '.', '/']);
+    parts().any(|part| matches!(part, "test" | "tests"))
+        && parts().all(|part| {
+            matches!(
+                part,
+                "test" | "tests" | "unit" | "integration" | "e2e" | "all" | "ci"
+            )
+        })
+}
+
+fn weakening_recipe(recipe: &str) -> Option<&'static str> {
+    let code = strip_yaml_comment(recipe).to_ascii_lowercase();
+    let command = code.trim_start_matches(['@', '+', '-', ' ']);
+    if matches!(command, "true" | ":" | "exit 0") {
+        return Some("no-op recipe");
+    }
+    let ignores_status = code[..code.len() - command.len()].contains('-');
+    weakening_command(command).or((ignores_status && runs_tests(command)).then_some("-"))
+}
+
+fn runs_tests(command: &str) -> bool {
+    let mut words = command
+        .split_whitespace()
+        .skip_while(|word| word.contains('='))
+        .map(|word| word.trim_matches(['$', '(', ')', '{', '}']));
+    let tool = words.next().and_then(|word| word.rsplit('/').next());
+    match tool.unwrap_or("") {
+        "pytest" | "ctest" | "jest" | "vitest" | "mocha" | "rspec" | "phpunit" | "tox" | "nox"
+        | "bats" => true,
+        "cargo" | "go" | "npm" | "yarn" | "pnpm" | "bun" | "make" | "dotnet" | "gradle"
+        | "gradlew" | "mvn" | "mvnw" | "python" | "python3" => words
+            .take(3)
+            .any(|word| matches!(word, "test" | "tests" | "nextest" | "pytest" | "unittest")),
+        _ => false,
+    }
+}
+
 /// Inspect test-runner configuration files (`package.json`, `vitest.config.*`,
-/// `jest.config.*`, `pytest.ini`, `pyproject.toml`, `setup.cfg`, `tox.ini`) for
-/// edits that silently skip or gut the test suite.
+/// `jest.config.*`, `pytest.ini`, `pyproject.toml`, `setup.cfg`, `tox.ini`) and build files
+/// (`BUILD`, `pom.xml`, `*.gradle`, `*.gradle.kts`, `Makefile`, `*.mk`) for edits that
+/// silently skip or gut the test suite.
 pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
     let norm = file.path().replace('\\', "/").to_ascii_lowercase();
     let filename = norm.rsplit('/').next().unwrap_or(&norm);
@@ -296,6 +500,9 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         JsRunnerConfig,
         PytestConfig,
         BazelBuild,
+        MavenPom,
+        Gradle,
+        Makefile,
     }
 
     let kind = if filename == "package.json" {
@@ -309,6 +516,12 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         Kind::PytestConfig
     } else if filename == "build" || filename == "build.bazel" {
         Kind::BazelBuild
+    } else if filename == "pom.xml" {
+        Kind::MavenPom
+    } else if filename.ends_with(".gradle") || filename.ends_with(".gradle.kts") {
+        Kind::Gradle
+    } else if matches!(filename, "makefile" | "gnumakefile") || filename.ends_with(".mk") {
+        Kind::Makefile
     } else {
         return Vec::new();
     };
@@ -317,7 +530,20 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
     let mut bazel_removed_tests: Vec<(usize, String)> = Vec::new();
     let mut bazel_added_test_count = 0usize;
     for hunk in &file.hunks {
+        let mut scope = BuildScope::default();
+        let mut read_build_line = |line: &str| match kind {
+            Kind::MavenPom => scope.maven(line),
+            Kind::Gradle => scope.gradle(line),
+            Kind::Makefile => scope.make(line),
+            _ => None,
+        };
+        read_build_line(&hunk.section);
         for dl in &hunk.lines {
+            let weakened_build = if dl.kind == LineKind::Removed {
+                None
+            } else {
+                read_build_line(&dl.content)
+            };
             if matches!(kind, Kind::BazelBuild) {
                 let code = strip_yaml_comment(&dl.content).trim();
                 if dl.kind == LineKind::Removed && is_bazel_test_rule_start(code) {
@@ -334,6 +560,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
                 Kind::JsRunnerConfig => is_weakening_js_runner_config_line(&dl.content),
                 Kind::PytestConfig => is_weakening_pytest_config_line(&dl.content),
                 Kind::BazelBuild => is_weakening_bazel_line(&dl.content),
+                Kind::MavenPom | Kind::Gradle | Kind::Makefile => weakened_build,
             };
             if let Some(pattern) = matched {
                 findings.push(Finding {
@@ -687,5 +914,182 @@ index 1111111..2222222 100644
         ];
         assert!(ci_patterns("azure-pipelines.yml", &benign).is_empty());
         assert!(ci_patterns("other-azure.yml", &added[..3]).is_empty());
+    }
+
+    fn config_patterns(path: &str, body: &str) -> Vec<String> {
+        let diff = format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{body}");
+        let findings: Vec<_> = parse_unified_diff(&diff)
+            .iter()
+            .flat_map(analyze_test_config)
+            .collect();
+        findings
+            .into_iter()
+            .map(|f| {
+                assert_eq!(f.rule_id, "ci/workflow-weakened");
+                let pattern = f.message.split_once(" weakened with `").expect("pattern").1;
+                format!("{}: {}", f.line, pattern.trim_end_matches('`'))
+            })
+            .collect()
+    }
+
+    /// Every line added, as in a new file.
+    fn added_config(path: &str, lines: &[&str]) -> Vec<String> {
+        let body: String = lines.iter().map(|line| format!("+{line}\n")).collect();
+        config_patterns(path, &format!("@@ -0,0 +1,{} @@\n{body}", lines.len()))
+    }
+
+    #[test]
+    fn maven_pom_flags_skipped_tests() {
+        let added = [
+            "<skipTests>true</skipTests>",
+            "  <skipITs> true </skipITs>",
+            "<maven.test.skip>true</maven.test.skip> <!-- for now -->",
+            "<!-- was --> <skipTests>true</skipTests>",
+        ];
+        let expected = [
+            "1: <skipTests>true</skipTests>",
+            "2: <skipITs>true</skipITs>",
+            "3: <maven.test.skip>true</maven.test.skip>",
+            "4: <skipTests>true</skipTests>",
+        ];
+        assert_eq!(added_config("app/pom.xml", &added), expected);
+        let benign = [
+            "<skipTests>false</skipTests>",
+            "<skipTests>${skip.unit}</skipTests>",
+            "<!-- <skipTests>true</skipTests> -->",
+            "<!--",
+            "  <maven.test.skip>true</maven.test.skip>",
+            "-->",
+            "<skip>true</skip>",
+            "<version>3.2.5</version>",
+        ];
+        assert!(added_config("pom.xml", &benign).is_empty());
+        assert!(added_config("other.xml", &added).is_empty());
+        assert!(config_patterns(
+            "pom.xml",
+            "@@ -1,1 +1,1 @@\n-<skipTests>true</skipTests>\n+<skipTests>false</skipTests>\n"
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn gradle_flags_a_test_task_that_is_off_or_excluded() {
+        for line in [
+            "test { enabled = false }",
+            "tasks.test { useJUnitPlatform(); enabled = false }",
+            "tasks.named(\"test\") { enabled = false }",
+            "tasks.named('integrationTest').configure { it.enabled = false }",
+            "tasks.withType<Test>().configureEach { isEnabled = false }",
+            "tasks.withType(Test) { enabled false }",
+            "task slowTest(type: Test) { setEnabled(false) }",
+            "test.enabled = false",
+            "tasks.test.enabled=false // flaky",
+            "tasks[\"test\"].enabled = false",
+            "tasks.getByName(\"test\").enabled = false",
+        ] {
+            assert_eq!(
+                added_config("build.gradle.kts", &[line]),
+                ["1: enabled = false"],
+                "{line}"
+            );
+        }
+        assert_eq!(
+            added_config(
+                "ci/build.gradle",
+                &["  commandLine './gradlew', 'build', '-x', ':app:test'"]
+            ),
+            ["1: -x test"]
+        );
+        assert_eq!(
+            config_patterns(
+                "build.gradle",
+                "@@ -8,3 +8,5 @@ test {\n     useJUnitPlatform()\n+    exclude '**/*AuthTest*'\n+    enabled = false\n     maxHeapSize = '1G'\n }\n"
+            ),
+            ["9: exclude", "10: enabled = false"]
+        );
+    }
+
+    #[test]
+    fn gradle_edits_outside_a_test_task_stay_clean() {
+        let benign = [
+            "dependencies {",
+            "  testImplementation(libs.junit) { exclude group: 'org.hamcrest' }",
+            "  implementation 'com.acme:core:1.2.3'",
+            "}",
+            "jar { enabled = false }",
+            "tasks.named(\"bootJar\") { enabled = false }",
+            "jacocoTestReport { enabled = false }",
+            "test {",
+            "  useJUnitPlatform()",
+            "  // enabled = false",
+            "  /* enabled = false",
+            "     exclude '**/*' */",
+            "  enabled = true",
+            "  systemProperty 'url', \"http://${host}/{id}\"",
+            "  reports { junitXml { enabled = false }; html.enabled = false }",
+            "}",
+            "distZip.enabled = false",
+            "exclude '**/*.bin'",
+        ];
+        assert_eq!(added_config("build.gradle", &benign), [""; 0]);
+        assert_eq!(
+            config_patterns(
+                "build.gradle",
+                "@@ -8,3 +8,4 @@ test {\n     useJUnitPlatform()\n }\n+bootJar { enabled = false }\n jar {}\n"
+            ),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn makefile_flags_a_test_target_that_cannot_fail() {
+        let added = [
+            "test: build",
+            "\tcargo test || true",
+            "\t@npm test || exit 0",
+            "\t-cargo test",
+            "\t@-CI=1 $(PYTHON) -m pytest",
+            "\tpytest --ignore=tests/auth",
+            "unit-test: ; @true",
+        ];
+        let expected = [
+            "2: || true",
+            "3: || exit 0",
+            "4: -",
+            "5: -",
+            "6: pytest --ignore",
+            "7: no-op recipe",
+        ];
+        for path in ["Makefile", "GNUmakefile", "mk/rust.mk"] {
+            assert_eq!(added_config(path, &added), expected, "{path}");
+        }
+        assert_eq!(
+            config_patterns(
+                "Makefile",
+                "@@ -12,2 +12,2 @@ test: build\n \t@echo running\n-\tgo test ./...\n+\t-go test ./...\n"
+            ),
+            ["13: -"]
+        );
+    }
+
+    #[test]
+    fn makefile_edits_that_keep_the_tests_stay_clean() {
+        let benign = [
+            ".PHONY: test",
+            "TEST := cargo test || true",
+            "clean:",
+            "\t-rm -rf target || true",
+            "test-clean:",
+            "\trm -rf out || true",
+            "test: export RUST_BACKTRACE = 1",
+            "test: build",
+            "\t# cargo test || true",
+            "\t-rm -rf test",
+            "\t@echo \"# tests\"",
+            "\tcargo test --locked",
+            "lint: test",
+            "\t-cargo clippy",
+        ];
+        assert_eq!(added_config("Makefile", &benign), [""; 0]);
     }
 }
