@@ -51,3 +51,14 @@ On Windows with the GNU toolchain, prefix Cargo commands with `+stable-x86_64-pc
 - **Lead with honest read-only scans:** evaluate recent merged PRs read-only and report exact results (including clean/zero-finding PRs and known limitations). Prefer unifying with existing CI jobs (e.g., `$GITHUB_STEP_SUMMARY`) over proposing extra workflow files.
 - **Progressive disclosure in docs & UI:** keep top-of-page layouts clean (don't stack reactive edits above the fold). Evaluate the full `README.md` before editing; lead with scannable high-level outcomes and let readers drill deeper as needed.
 - **Windows Python tip:** if bare `python` / `python3` hits the Windows Store stub, check `uv` installs under `%APPDATA%\uv\python\` (or `~\.local\bin\python*.exe`) before skipping Python verification scripts.
+
+## Promotion, Distribution & Session-Continuity Pre-Handler (DO NOT SKIP)
+
+Read this before suggesting roadmap, growth, release, or CI changes in **any** new CLI thread, Gemini desktop app, or Antigravity desktop app session:
+
+- **No Show HN or manual promo posts:** Do **not** suggest, plan, or draft Show HN posts, Reddit/X/HN teardowns, or marketing campaigns that require the operator to manually post or manage threads. Only act on distribution channels that are 100% autonomous via existing GitHub credentials/PRs.
+- **No email/account sign-ups:** Never ask the operator to create accounts, verify emails, or submit manual forms for directories/marketplaces. GitHub-native PRs and zero-auth automation only.
+- **macOS runner decision (`macos-15-intel`):** Do **not** revert `.github/workflows/macos.yml` or `.github/workflows/release.yml` to `macos-latest` / `macos-15` (arm64 hits GitHub's 15-minute acquisition timeout under capacity constraints), `macos-14` (retired/unsupported), or `macos-26-intel` (hung in `Set up job` on real CI runs). Both workflows intentionally run on **`macos-15-intel`** (with `release.yml` cross-compiling `aarch64-apple-darwin`).
+- **Rule expansion posture:** Keep expanding rules incrementally where backed by real-world FP/recall evidence and unit/integration tests; do not impose an arbitrary freeze.
+- **Hall of Fame / public scoreboards:** Keep any future showcase or scoreboard strictly clean, regulated, minimal, and hard-cut — never add noisy or unrequested badge spam.
+- **Homebrew tap sync:** `Echolonius/homebrew-tap` mirrors `Formula/testwash.rb`; `.github/workflows/release.yml` handles automated sync via the `HOMEBREW_TAP_TOKEN` secret when configured.
