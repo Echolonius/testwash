@@ -629,7 +629,7 @@ fn release_versions_stay_in_sync() {
 }
 
 #[test]
-fn cli_no_evidence_redacts_json_sarif_and_text_outputs() {
+fn cli_no_evidence_redacts_all_six_output_formats() {
     let secret = "SENSITIVE_INTERNAL_REASON_991";
     let diff = format!(
         "diff --git a/tests/test_auth.py b/tests/test_auth.py\n\
@@ -678,6 +678,43 @@ index 1111111..2222222 100644\n\
     let text_stdout = String::from_utf8(text_out.stdout).unwrap();
     assert!(!text_stdout.contains(secret));
     assert!(text_stdout.contains("[redacted]"));
+
+    // The remaining formats: html renders the evidence, markdown and hook
+    // render the message, which embeds the evidence for this rule. Without
+    // --no-evidence the secret is in all three, so its absence below is the
+    // redaction, not the format.
+    for format in ["html", "markdown", "hook"] {
+        let plain_out = Command::cargo_bin("testwash")
+            .unwrap()
+            .args(["--no-config", "--format", format])
+            .write_stdin(diff.as_str())
+            .output()
+            .unwrap();
+        let plain = String::from_utf8(plain_out.stdout).unwrap()
+            + &String::from_utf8(plain_out.stderr).unwrap();
+        assert!(
+            plain.contains(secret),
+            "{format} without --no-evidence should carry the evidence: {plain}"
+        );
+
+        let redacted_out = Command::cargo_bin("testwash")
+            .unwrap()
+            .args(["--no-config", "--no-evidence", "--format", format])
+            .write_stdin(diff.as_str())
+            .output()
+            .unwrap();
+        assert_eq!(redacted_out.status.code(), Some(1), "{format} exit code");
+        let redacted = String::from_utf8(redacted_out.stdout).unwrap()
+            + &String::from_utf8(redacted_out.stderr).unwrap();
+        assert!(
+            !redacted.contains(secret),
+            "{format} with --no-evidence leaked the evidence: {redacted}"
+        );
+        assert!(
+            redacted.contains("python/added-suppression"),
+            "{format} with --no-evidence should keep the rule id: {redacted}"
+        );
+    }
 }
 
 #[test]
@@ -724,14 +761,26 @@ index 1111111..2222222 100644\n\
         serde_json::from_str(&fs::read_to_string(&receipt_path).unwrap()).unwrap();
     assert_eq!(receipt["verdict"].as_str(), Some("fail"));
 
-    // Even under --fail-on never, --fail-on-truncated fails closed (exit 1).
+    // Even under --fail-on never, --fail-on-truncated fails closed (exit 1)
+    // and the receipt still records "fail".
+    let never_receipt_path = dir.path().join("receipt-never.json");
     let never_out = Command::cargo_bin("testwash")
         .unwrap()
-        .args(["--no-config", "--fail-on", "never", "--fail-on-truncated"])
+        .args([
+            "--no-config",
+            "--fail-on",
+            "never",
+            "--fail-on-truncated",
+            "--receipt",
+            never_receipt_path.to_str().unwrap(),
+        ])
         .write_stdin(diff.as_str())
         .output()
         .unwrap();
     assert_eq!(never_out.status.code(), Some(1));
+    let never_receipt: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&never_receipt_path).unwrap()).unwrap();
+    assert_eq!(never_receipt["verdict"].as_str(), Some("fail"));
 
     // A normal non-truncated diff still passes with --fail-on-truncated.
     let clean_diff = "diff --git a/tests/test_ok.py b/tests/test_ok.py\n\
