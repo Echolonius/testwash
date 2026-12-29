@@ -192,6 +192,20 @@ ignore = ["tests/**"]
 }
 
 #[test]
+fn cli_no_config_ignores_invalid_config_in_current_directory() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("testwash.toml"), "not valid = [toml").unwrap();
+
+    Command::cargo_bin("testwash")
+        .unwrap()
+        .current_dir(dir.path())
+        .args(["--no-config", "--fail-on", "never"])
+        .write_stdin("")
+        .assert()
+        .code(0);
+}
+
+#[test]
 fn parallel_analysis_is_thread_safe_and_byte_deterministic() {
     use std::sync::Arc;
     use std::thread;
