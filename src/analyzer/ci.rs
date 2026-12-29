@@ -1,9 +1,44 @@
 use crate::diff::{FileDiff, LineKind};
 use crate::model::{Finding, Language, Severity};
 
-fn is_workflow_file(path: &str) -> bool {
-    let norm = path.replace('\\', "/").to_ascii_lowercase();
-    norm.contains(".github/workflows/") && (norm.ends_with(".yml") || norm.ends_with(".yaml"))
+#[derive(Clone, Copy)]
+enum Provider {
+    GitHubActions,
+    GitLab,
+    CircleCi,
+    Buildkite,
+}
+
+impl Provider {
+    fn from_path(path: &str) -> Option<Self> {
+        let norm = format!("/{}", path.replace('\\', "/").to_ascii_lowercase());
+        let is_yaml = norm.ends_with(".yml") || norm.ends_with(".yaml");
+        if is_yaml && norm.contains("/.github/workflows/") {
+            Some(Self::GitHubActions)
+        } else if norm.ends_with(".gitlab-ci.yml") {
+            // GitLab templates are named `<name>.gitlab-ci.yml`.
+            Some(Self::GitLab)
+        } else if norm.ends_with("/.circleci/config.yml") {
+            Some(Self::CircleCi)
+        } else if is_yaml && norm.contains("/.buildkite/") {
+            Some(Self::Buildkite)
+        } else {
+            None
+        }
+    }
+
+    fn config_name(self) -> &'static str {
+        match self {
+            Self::GitHubActions => "GitHub Actions workflow",
+            Self::GitLab => "GitLab CI pipeline",
+            Self::CircleCi => "CircleCI config",
+            Self::Buildkite => "Buildkite pipeline",
+        }
+    }
+}
+
+pub(crate) fn is_ci_config_path(path: &str) -> bool {
+    Provider::from_path(path).is_some()
 }
 
 /// Strip a trailing YAML `# comment` only when `#` occurs outside quotes.
@@ -31,7 +66,7 @@ fn strip_yaml_comment(line: &str) -> &str {
     line.trim()
 }
 
-fn is_weakening_ci_line(line: &str) -> Option<&'static str> {
+fn is_weakening_ci_line(provider: Provider, line: &str) -> Option<&'static str> {
     let trimmed = line.trim();
     if trimmed.is_empty() || trimmed.starts_with('#') {
         return None;
@@ -39,12 +74,22 @@ fn is_weakening_ci_line(line: &str) -> Option<&'static str> {
     let code = strip_yaml_comment(trimmed);
     let lower = code.to_ascii_lowercase();
     if let Some((key, val)) = lower.split_once(':') {
-        let key_t = key.trim();
+        let key_t = key.trim().trim_start_matches("- ").trim_start();
         let v = val.trim().trim_matches('"').trim_matches('\'');
         if key_t == "continue-on-error"
             && (v == "true" || v == "yes" || (v.contains("true") && v.starts_with("${{")))
         {
             return Some("continue-on-error: true");
+        }
+        match (provider, key_t) {
+            (Provider::GitLab, "allow_failure") if v == "true" || v == "yes" => {
+                return Some("allow_failure: true");
+            }
+            (Provider::GitLab, "when") if v == "never" => return Some("when: never"),
+            (Provider::Buildkite, "soft_fail") if v == "true" || v == "yes" => {
+                return Some("soft_fail: true");
+            }
+            _ => {}
         }
         if key_t == "if"
             && (v == "false"
@@ -106,9 +151,9 @@ fn is_weakening_ci_line(line: &str) -> Option<&'static str> {
 
 pub fn analyze(file: &FileDiff) -> Vec<Finding> {
     let path = file.path();
-    if !is_workflow_file(path) {
+    let Some(provider) = Provider::from_path(path) else {
         return Vec::new();
-    }
+    };
 
     let mut findings = Vec::new();
     for hunk in &file.hunks {
@@ -116,14 +161,14 @@ pub fn analyze(file: &FileDiff) -> Vec<Finding> {
             if dl.kind != LineKind::Added {
                 continue;
             }
-            if let Some(pattern) = is_weakening_ci_line(&dl.content) {
+            if let Some(pattern) = is_weakening_ci_line(provider, &dl.content) {
                 findings.push(Finding {
                     rule_id: "ci/workflow-weakened".to_string(),
                     severity: Severity::Warning,
                     language: Language::Yaml,
                     file: path.to_string(),
                     line: dl.new_line.unwrap_or(1),
-                    message: format!("GitHub Actions workflow weakened with `{pattern}`"),
+                    message: format!("{} weakened with `{pattern}`", provider.config_name()),
                     evidence: dl.content.trim().to_string(),
                 });
             }
