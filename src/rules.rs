@@ -315,7 +315,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "deep/dead-guard-or-swallow",
         name: "DeepDeadGuardOrSwallow",
-        short_description: "Added dead guard (if False / if (false)), constant-true or unconditional early return, contextlib.suppress, or empty, comment-only or console-only catch block in a test file",
+        short_description: "Added dead guard (if False / if (false)), constant-true or unconditional early return, contextlib.suppress, empty, comment-only or log-only catch, except or recover() block, or Rust let _ = in place of an unwrapped Result in a test file",
         default_severity: Severity::Error,
     },
     RuleMeta {

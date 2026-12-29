@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Jenkins pipelines (`src/analyzer/ci.rs`):** the `Jenkinsfile` / `*.jenkinsfile` scan of `ci/workflow-weakened` (#147) now follows blocks, stages and strings. It also finds a `catchError(...)` or `when { expression { return false } }` that is spread over several lines and `when { branch 'never' }`, and leaves alone what weakens no test: `catchError` that still fails the build, `post` steps, cleanups such as `docker rm -f db || true`, and stages that build or deploy, unless they swallow a test command (#158).
 - **Bitbucket Pipelines, Drone, Travis CI and Woodpecker (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now scans `bitbucket-pipelines.yml` (`on-fail` with `strategy: ignore`) (#162), `.drone.yml` (`failure: ignore`) (#163), `.travis.yml` (`allow_failures`) (#164) and `.woodpecker.yml` / `.woodpecker/*.yml` (`failure: ignore`) (#165), each also for `|| true` and the other shell bypasses. `diff/hidden-unicode` covers these files too.
+- **Swallowed failures in Python, Go and Rust (`src/analyzer/deep.rs`):** `deep/dead-guard-or-swallow` now flags an `except` block that only calls `print(...)` or a logger after a `try` block with an assertion (#172), a deferred `recover()` in a Go test that does nothing or only logs (#173), and `let _ = f();` where a Rust test had `f().unwrap()`, `f().expect(...)` or `f()?` (#174).
 
 ## [0.22.0] - 2026-12-29
 
