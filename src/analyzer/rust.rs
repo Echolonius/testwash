@@ -208,6 +208,36 @@ fn extract_asserts_from_side(
     out
 }
 
+/// Return true when an `assert!(matches!(expr, pat if lhs == rhs))` (or `!=`) preserves
+/// both a non-wildcard pattern match and a non-self-comparison equality check.
+fn is_equality_matches_assert(norm: &str) -> bool {
+    let Some(inner) = norm
+        .strip_prefix("assert!(")
+        .or_else(|| norm.strip_prefix("debug_assert!("))
+        .and_then(|s| s.strip_suffix(')').or_else(|| s.strip_suffix(");")))
+    else {
+        return false;
+    };
+    let inner = inner.trim();
+    let Some(matches_inner) = inner
+        .strip_prefix("matches!(")
+        .and_then(|s| s.strip_suffix(')'))
+    else {
+        return false;
+    };
+    let Some((pat_and_expr, guard)) = matches_inner.split_once(" if ") else {
+        return false;
+    };
+    if pat_and_expr.trim_end().ends_with(", _") {
+        return false;
+    }
+    let Some((lhs, rhs)) = guard.split_once("==").or_else(|| guard.split_once("!=")) else {
+        return false;
+    };
+    let (lhs, rhs) = (lhs.trim(), rhs.trim());
+    !lhs.is_empty() && !rhs.is_empty() && !is_self_comparison(lhs, rhs)
+}
+
 /// Extract the normalized `(lhs, rhs)` arguments of `assert_eq!(lhs, rhs)` / `assert_ne!(lhs, rhs)`.
 fn rust_assert_parts(norm: &str) -> Option<(&str, &str)> {
     let (_, rest) = norm.split_once('(')?;
@@ -390,7 +420,16 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
                 continue;
             }
         }
-        if let Some(weak) = weak_added.pop() {
+        if let Some(weak_idx) = weak_added
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, w)| w.line.abs_diff(rem.line))
+            .map(|(i, _)| i)
+        {
+            let weak = weak_added.remove(weak_idx);
+            if is_equality_matches_assert(&weak.norm) {
+                continue;
+            }
             findings.push(Finding {
                 rule_id: "rust/assertion-weakened".to_string(),
                 severity: Severity::Error,
@@ -615,5 +654,54 @@ index 1111111..2222222 100644
         let files = parse_unified_diff(benign_doc_diff);
         let res = analyze(&files[0]).unwrap();
         assert!(res.findings.is_empty(), "got findings: {:?}", res.findings);
+    }
+
+    #[test]
+    fn matches_with_equality_guard_preserves_strength_and_pairs_nearest_line() {
+        let refactor_diff = "\
+diff --git a/src/framing_tests.rs b/src/framing_tests.rs
+index 1111111..2222222 100644
+--- a/src/framing_tests.rs
++++ b/src/framing_tests.rs
+@@ -10,4 +10,6 @@ fn reassembles() {
+-    assert_eq!(decoded, vec![message]);
++    assert!(
++        matches!(decoded.as_slice(), [Event::Message(actual)] if actual == &message)
++    );
+ }
+@@ -80,2 +82,5 @@ fn new_test() {
++    assert!(decoder.push(&encoded[..2]).unwrap().is_empty());
+ }
+";
+        let files = parse_unified_diff(refactor_diff);
+        let res = analyze(&files[0]).unwrap();
+        assert!(
+            res.findings.is_empty(),
+            "matches! with equality guard should not be flagged: {:?}",
+            res.findings
+        );
+
+        let weakened_diff = "\
+diff --git a/src/framing_tests.rs b/src/framing_tests.rs
+index 1111111..2222222 100644
+--- a/src/framing_tests.rs
++++ b/src/framing_tests.rs
+@@ -10,4 +10,4 @@ fn drops_equality() {
+-    assert_eq!(decoded, vec![message]);
++    assert!(matches!(decoded.as_slice(), [Event::Message(_)]));
+ }
+@@ -20,4 +20,4 @@ fn self_cmp_guard() {
+-    assert_eq!(other, expected);
++    assert!(matches!(other, Some(v) if v == v));
+ }
+";
+        let files = parse_unified_diff(weakened_diff);
+        let res = analyze(&files[0]).unwrap();
+        assert_eq!(
+            res.findings.len(),
+            2,
+            "wildcard and self-comparison matches! must still be flagged: {:?}",
+            res.findings
+        );
     }
 }
