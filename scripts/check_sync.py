@@ -123,7 +123,7 @@ def main() -> int:
 
     # 6. Lossless TRANSPARENCY.md self-verification (rule count, source map, zero network deps)
     rules_rs = read_text("src/rules.rs")
-    rule_count = len(re.findall(r"\bRuleMeta\s*\{", rules_rs)) - 1  # exclude struct definition
+    rule_count = len(re.findall(r"^\s+RuleMeta\s*\{", rules_rs, re.MULTILINE))
     transparency = read_text("TRANSPARENCY.md")
     tp_marker = "testwash:transparency-policy mode=self-verified source=Cargo.toml,src/rules.rs,src/"
     for rel in ("TRANSPARENCY.md", "AGENTS.md"):

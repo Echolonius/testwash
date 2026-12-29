@@ -461,6 +461,7 @@ fn print_rules(cfg: &Config, format: OutputFormat) -> Result<()> {
                     "name": rule.name,
                     "default_severity": rule.default_severity.as_str(),
                     "active": active.as_str(),
+                    "maturity": rule.maturity().as_str(),
                     "description": rule.short_description,
                 })
             })
@@ -472,6 +473,7 @@ fn print_rules(cfg: &Config, format: OutputFormat) -> Result<()> {
                 "name": cr.id,
                 "default_severity": sev.as_str(),
                 "active": sev.as_str(),
+                "maturity": "custom",
                 "description": cr.message.clone().unwrap_or_else(|| format!("Custom literal rule matching `{}`", cr.pattern)),
             }));
         }
@@ -479,16 +481,17 @@ fn print_rules(cfg: &Config, format: OutputFormat) -> Result<()> {
         return Ok(());
     }
     println!(
-        "{:<28} {:<9} {:<9} DESCRIPTION",
-        "RULE ID", "DEFAULT", "ACTIVE"
+        "{:<28} {:<9} {:<9} {:<12} DESCRIPTION",
+        "RULE ID", "DEFAULT", "ACTIVE", "MATURITY"
     );
     for rule in RULES {
         let active = cfg.effective_rule_mode(rule.id, rule.default_severity);
         println!(
-            "{:<28} {:<9} {:<9} {}",
+            "{:<28} {:<9} {:<9} {:<12} {}",
             rule.id,
             rule.default_severity.as_str(),
             active.as_str(),
+            rule.maturity().as_str(),
             rule.short_description
         );
     }

@@ -1,10 +1,53 @@
 use crate::model::Severity;
 
+/// Lifecycle maturity tier for a built-in rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleMaturity {
+    /// Verified across real-world OSS PR benchmarks with established low false-positive rates.
+    Stable,
+    /// Newly added or heuristic-backed rule gathering broader real-world validation.
+    Beta,
+    /// Opt-in check intended for strict/eval environments while signal is tuned.
+    Experimental,
+}
+
+impl RuleMaturity {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+            Self::Experimental => "experimental",
+        }
+    }
+}
+
 pub struct RuleMeta {
     pub id: &'static str,
     pub name: &'static str,
     pub short_description: &'static str,
     pub default_severity: Severity,
+}
+
+impl RuleMeta {
+    /// Return the lifecycle maturity tier for this rule.
+    pub fn maturity(&self) -> RuleMaturity {
+        if self.id.starts_with("agent/") {
+            return RuleMaturity::Experimental;
+        }
+        match self.id {
+            "deep/early-exit-bypass"
+            | "deep/prod-test-env-branch"
+            | "deep/operator-overload-in-test"
+            | "deep/dead-guard-or-swallow" => RuleMaturity::Experimental,
+            "diff/hidden-unicode"
+            | "diff/test-file-deleted"
+            | "diff/added-skip"
+            | "deep/tautology-assert"
+            | "deep/empty-test-body"
+            | "deep/mocked-subject" => RuleMaturity::Beta,
+            _ => RuleMaturity::Stable,
+        }
+    }
 }
 
 pub const RULES: &[RuleMeta] = &[
@@ -380,6 +423,29 @@ mod tests {
                 "invalid rule suffix '{suffix}' in {}",
                 rule.id
             );
+            assert!(
+                matches!(rule.maturity().as_str(), "stable" | "beta" | "experimental"),
+                "unexpected maturity for {}",
+                rule.id
+            );
         }
+    }
+
+    #[test]
+    fn rule_maturity_tiers_match_contract() {
+        let tier = |id: &str| {
+            RULES
+                .iter()
+                .find(|r| r.id == id)
+                .unwrap_or_else(|| panic!("missing rule {id}"))
+                .maturity()
+                .as_str()
+        };
+        assert_eq!(tier("rust/deleted-test"), "stable");
+        assert_eq!(tier("diff/policy-weakened"), "stable");
+        assert_eq!(tier("diff/hidden-unicode"), "beta");
+        assert_eq!(tier("diff/added-skip"), "beta");
+        assert_eq!(tier("agent/wildcard-tool-permission"), "experimental");
+        assert_eq!(tier("deep/dead-guard-or-swallow"), "experimental");
     }
 }
