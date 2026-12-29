@@ -218,6 +218,10 @@ struct Cli {
     #[arg(long)]
     print_default_config: bool,
 
+    /// Install or print a ready-to-use agent hook configuration for the target tool, then exit
+    #[arg(long, value_enum, value_name = "TARGET")]
+    install_hook: Option<HookTargetArg>,
+
     /// Run an offline built-in demo diff (Rust, Python, TS + one clean fix)
     #[arg(long)]
     demo: bool,
@@ -606,6 +610,108 @@ fn write_atomic(path: &Path, content: &str) -> Result<()> {
     write_res
 }
 
+fn install_hook_config(target: HookTargetArg) -> Result<()> {
+    let (rel_path, event_key, matcher, command) = match target {
+        HookTargetArg::ClaudeCode => (
+            ".claude/settings.json",
+            "PostToolUse",
+            "Write|Edit|MultiEdit",
+            "git diff HEAD | testwash --format hook --hook-target claude-code",
+        ),
+        HookTargetArg::Gemini => (
+            ".gemini/settings.json",
+            "AfterTool",
+            "write_file|edit_file",
+            "git diff HEAD | testwash --format hook --hook-target gemini",
+        ),
+        HookTargetArg::Cursor => (
+            ".cursor/hooks.json",
+            "afterFileEdit",
+            "",
+            "git diff HEAD | testwash --format hook --hook-target cursor",
+        ),
+        HookTargetArg::Codex => (
+            ".codex/hooks.json",
+            "PostToolUse",
+            "Bash|Write|Edit",
+            "git diff HEAD | testwash --format hook --hook-target codex",
+        ),
+        HookTargetArg::Copilot => {
+            println!(
+                "{{\n  \"hooks\": {{\n    \"postToolUse\": [\n      {{\n        \"type\": \"command\",\n        \"command\": \"git diff HEAD | testwash --format hook --hook-target copilot\"\n      }}\n    ]\n  }}\n}}"
+            );
+            return Ok(());
+        }
+        HookTargetArg::Aider => {
+            println!(
+                "# Add to .aider.conf.yml\nlint-cmd: \"git diff HEAD | testwash --format hook --hook-target aider\"\nauto-lint: true"
+            );
+            return Ok(());
+        }
+        HookTargetArg::Generic => {
+            println!("git diff HEAD | testwash --format hook --hook-target generic");
+            return Ok(());
+        }
+    };
+
+    let path = PathBuf::from(rel_path);
+    let mut root: serde_json::Value = if path.exists() {
+        let raw = fs::read_to_string(&path)
+            .with_context(|| format!("failed to read existing `{rel_path}`"))?;
+        serde_json::from_str(&raw)
+            .with_context(|| format!("existing `{rel_path}` is not valid JSON"))?
+    } else {
+        serde_json::json!({})
+    };
+
+    let root_obj = root
+        .as_object_mut()
+        .with_context(|| format!("expected JSON object at root of `{rel_path}`"))?;
+    let hooks = root_obj
+        .entry("hooks")
+        .or_insert_with(|| serde_json::json!({}));
+    let hooks_obj = hooks
+        .as_object_mut()
+        .with_context(|| format!("expected `hooks` object in `{rel_path}`"))?;
+    let arr = hooks_obj
+        .entry(event_key)
+        .or_insert_with(|| serde_json::json!([]));
+    let entries = arr
+        .as_array_mut()
+        .with_context(|| format!("expected `hooks.{event_key}` array in `{rel_path}`"))?;
+
+    let already_installed = entries
+        .iter()
+        .any(|e| e.to_string().contains("testwash --format hook"));
+    if already_installed {
+        eprintln!("testwash: hook already present in {rel_path}");
+        return Ok(());
+    }
+
+    let entry = if matcher.is_empty() {
+        serde_json::json!({
+            "type": "command",
+            "command": command
+        })
+    } else {
+        serde_json::json!({
+            "matcher": matcher,
+            "hooks": [{ "type": "command", "command": command }]
+        })
+    };
+    entries.push(entry);
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create `{}`", parent.display()))?;
+    }
+    let mut rendered = serde_json::to_string_pretty(&root)?;
+    rendered.push('\n');
+    write_atomic(&path, &rendered)?;
+    eprintln!("testwash: installed hook in {rel_path}");
+    Ok(())
+}
+
 fn run() -> Result<u8> {
     let cli = Cli::parse();
 
@@ -630,6 +736,11 @@ fn run() -> Result<u8> {
 
     if cli.print_default_config {
         print!("{DEFAULT_CONFIG_TEMPLATE}");
+        return Ok(0);
+    }
+
+    if let Some(target) = cli.install_hook {
+        install_hook_config(target)?;
         return Ok(0);
     }
 
