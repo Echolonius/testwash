@@ -172,6 +172,20 @@ def main() -> int:
                 rel = path.relative_to(REPO_ROOT).as_posix()
                 errors.append(f"Unexpected include_bytes! embedded payload in {rel}")
 
+    # 8. Dynamic glossary matches src/rules.rs
+    glossary_script = REPO_ROOT / "scripts" / "gen_glossary.py"
+    if glossary_script.exists():
+        import subprocess
+
+        res = subprocess.run(
+            [sys.executable, str(glossary_script), "--check"],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode != 0:
+            detail = (res.stderr or res.stdout).strip()
+            errors.append(detail or "docs/GLOSSARY.md is out of sync with src/rules.rs")
+
     if errors:
         print("Sync check failed:", file=sys.stderr)
         for err in errors:

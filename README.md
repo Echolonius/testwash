@@ -466,6 +466,8 @@ See [`docs/HOOKS.md`](docs/HOOKS.md) for **Cursor**, **GitHub Copilot**, and **A
 - Repo-specific dynamic skip registries (e.g., Django's `django_test_skips` dict) are not parsed as skip annotations.
 - `testwash` is a static diff guardrail — it complements, rather than replaces, running your test suite.
 
+New to terms like *baseline*, *ratchet*, *tautology*, or looking for the full auto-generated rule list? See [`docs/GLOSSARY.md`](docs/GLOSSARY.md).
+
 ## License
 
 [MIT](LICENSE)
