@@ -44,6 +44,7 @@ The following findings are never silenced by inline `testwash:allow` comments:
 - `diff/policy-modified`
 - `diff/policy-weakened`
 - `diff/line-truncated`
+- `diff/hidden-unicode`
 
 All core scanning remains offline, deterministic, and free of LLM/network calls.
 

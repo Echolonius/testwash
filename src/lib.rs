@@ -276,8 +276,72 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                 });
             }
         }
+        if is_hidden_unicode_scope(path) && !file.is_deleted {
+            let lang = Language::from_path(path).unwrap_or(Language::Yaml);
+            for hunk in &file.hunks {
+                for dl in &hunk.lines {
+                    if dl.kind != LineKind::Added {
+                        continue;
+                    }
+                    let line_no = dl.new_line.unwrap_or(1);
+                    let mut codes: Vec<String> = Vec::new();
+                    let mut escaped = String::with_capacity(dl.content.len());
+                    for (idx, ch) in dl.content.char_indices() {
+                        if hidden_unicode_kind(ch, idx, line_no).is_some() {
+                            let tag = format!("U+{:04X}", ch as u32);
+                            if !codes.contains(&tag) {
+                                codes.push(tag.clone());
+                            }
+                            escaped.push('[');
+                            escaped.push_str(&tag);
+                            escaped.push(']');
+                        } else {
+                            escaped.push(ch);
+                        }
+                    }
+                    if !codes.is_empty() {
+                        let list = codes.join(", ");
+                        out.push(Finding {
+                            rule_id: "diff/hidden-unicode".to_string(),
+                            severity: Severity::Error,
+                            language: lang,
+                            file: path.to_string(),
+                            line: line_no,
+                            message: format!(
+                                "Added line contains hidden Unicode control character(s): {list}"
+                            ),
+                            evidence: escaped.trim().to_string(),
+                        });
+                    }
+                }
+            }
+        }
     }
     out
+}
+
+fn is_hidden_unicode_scope(path: &str) -> bool {
+    if is_test_path(path)
+        || diff::is_policy_path(path)
+        || diff::is_test_config_path(path)
+        || diff::is_test_harness_path(path)
+    {
+        return true;
+    }
+    let norm = path.replace('\\', "/").to_ascii_lowercase();
+    (norm.contains(".github/workflows/") && (norm.ends_with(".yml") || norm.ends_with(".yaml")))
+        || norm.ends_with(".gitlab-ci.yml")
+        || norm.ends_with(".circleci/config.yml")
+}
+
+fn hidden_unicode_kind(ch: char, byte_offset: usize, line_no: usize) -> Option<&'static str> {
+    match ch {
+        '\u{202A}'..='\u{202E}' => Some("bidirectional override/embedding"),
+        '\u{2066}'..='\u{2069}' => Some("bidirectional isolate"),
+        '\u{200B}'..='\u{200F}' => Some("invisible zero-width/directional control"),
+        '\u{FEFF}' if !(line_no == 1 && byte_offset == 0) => Some("mid-file byte-order mark"),
+        _ => None,
+    }
 }
 
 fn collect_custom_rule_findings(files: &[FileDiff], config: &Config) -> Vec<Finding> {
@@ -366,7 +430,10 @@ pub fn analyze_diff_with_config_and_baseline(
             let severity = mode.to_severity()?;
             let suppressible = !matches!(
                 f.rule_id.as_str(),
-                "diff/policy-modified" | "diff/policy-weakened" | "diff/line-truncated"
+                "diff/policy-modified"
+                    | "diff/policy-weakened"
+                    | "diff/line-truncated"
+                    | "diff/hidden-unicode"
             ) && !(config.active_profile() == crate::config::Profile::Strict
                 && f.rule_id == "ci/workflow-weakened");
             if suppressible
@@ -617,5 +684,87 @@ index 1111111..2222222 100644
                 "real comment should suppress: {line}"
             );
         }
+    }
+
+    #[test]
+    fn hidden_unicode_flags_bidi_and_zero_width_with_visible_escapes() {
+        let diff = format!(
+            "diff --git a/tests/test_auth.py b/tests/test_auth.py\n\
+             index 1111111..2222222 100644\n\
+             --- a/tests/test_auth.py\n\
+             +++ b/tests/test_auth.py\n\
+             @@ -1,1 +1,4 @@\n\
+              def test_ok():\n\
+             +    assert True # {}admin{}\n\
+             +    x = \"a{}b\" # testwash:allow\n\
+             +    y = \"{}mid-bom\"\n",
+            '\u{202E}', '\u{2066}', '\u{200B}', '\u{FEFF}'
+        );
+        let report = analyze_diff(&diff).expect("analysis succeeds");
+        let hits: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/hidden-unicode")
+            .collect();
+        assert_eq!(
+            hits.len(),
+            3,
+            "expected 3 hidden-unicode findings: {hits:?}"
+        );
+        assert!(hits.iter().all(|f| f.severity == Severity::Error));
+
+        assert!(hits[0].message.contains("U+202E"));
+        assert!(hits[0].message.contains("U+2066"));
+        assert!(!hits[0].message.contains('\u{202E}'));
+        assert!(!hits[0].evidence.contains('\u{202E}'));
+        assert!(hits[0].evidence.contains("[U+202E]"));
+        assert!(hits[0].evidence.contains("[U+2066]"));
+
+        assert!(
+            hits[1].message.contains("U+200B"),
+            "inline testwash:allow must not suppress diff/hidden-unicode"
+        );
+        assert!(hits[2].message.contains("U+FEFF"));
+    }
+
+    #[test]
+    fn hidden_unicode_scans_policy_and_ci_files_and_ignores_normal_utf8() {
+        let diff = format!(
+            "diff --git a/testwash.toml b/testwash.toml\n\
+             index 1111111..2222222 100644\n\
+             --- a/testwash.toml\n\
+             +++ b/testwash.toml\n\
+             @@ -0,0 +1,1 @@\n\
+             +profile = \"standard\"{}\n\
+             diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n\
+             index 1111111..2222222 100644\n\
+             --- a/.github/workflows/ci.yml\n\
+             +++ b/.github/workflows/ci.yml\n\
+             @@ -1,1 +1,2 @@\n\
+              name: CI\n\
+             +  # {}\n\
+             diff --git a/tests/test_i18n.py b/tests/test_i18n.py\n\
+             index 1111111..2222222 100644\n\
+             --- a/tests/test_i18n.py\n\
+             +++ b/tests/test_i18n.py\n\
+             @@ -0,0 +1,1 @@\n\
+             +{}def test_utf8(): assert \"café 日本語 🚀\" != \"\"\n\
+             diff --git a/docs/notes.md b/docs/notes.md\n\
+             index 1111111..2222222 100644\n\
+             --- a/docs/notes.md\n\
+             +++ b/docs/notes.md\n\
+             @@ -0,0 +1,1 @@\n\
+             +ignored {}\n",
+            '\u{200F}', '\u{202B}', '\u{FEFF}', '\u{202E}'
+        );
+        let report = analyze_diff(&diff).expect("analysis succeeds");
+        let hits: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/hidden-unicode")
+            .collect();
+        assert_eq!(hits.len(), 2, "expected hits only in policy + CI: {hits:?}");
+        assert_eq!(hits[0].file, ".github/workflows/ci.yml");
+        assert_eq!(hits[1].file, "testwash.toml");
     }
 }

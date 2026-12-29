@@ -291,6 +291,12 @@ pub const RULES: &[RuleMeta] = &[
         default_severity: Severity::Warning,
     },
     RuleMeta {
+        id: "diff/hidden-unicode",
+        name: "DiffHiddenUnicode",
+        short_description: "Added line in a test, policy, or CI file contains hidden Unicode bidi or zero-width control characters",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
         id: "diff/policy-modified",
         name: "PolicyFileModified",
         short_description: "PR modified testwash.toml or a baseline file (review to ensure checks were not weakened)",

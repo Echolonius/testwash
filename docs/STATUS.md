@@ -8,7 +8,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 
 - **Latest tag:** `v0.19.0` (adds outcome-grouped Test-Changes Inventory summary in `--format markdown`, split strictly blocking `macos.yml`, progressive-disclosure README polish, issue templates, and community PRs `#87`–`#90`, `#95`–`#97`, `#99`)
 - **Languages (8 + CI YAML):** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`
-- **Rules:** 52 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/dead-guard-or-swallow`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
+- **Rules:** 53 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/dead-guard-or-swallow`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
 - **Local tests:** 145/145 passing, `clippy -D warnings` clean, `fmt` clean
 - **GitHub repo settings:** Discussions enabled (`has_discussions: true`), high-intent AI-agent & CI discovery topics set
 - **GitHub traction (as of 2026-12-28):** 1 total star, **8 forks**, 0 watchers, **50 open issues**

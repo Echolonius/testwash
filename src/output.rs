@@ -228,7 +228,8 @@ fn outcome_bucket(rule_id: &str) -> &'static str {
         (_, "assertion-weakened" | "tolerance-loosened") | ("deep", _) => "weakened",
         (_, "added-allow" | "added-suppression" | "broad-except") => "suppression",
         (_, "snapshot-modified" | "harness-modified") => "snapshot/harness",
-        ("ci" | "agent", _) | (_, "policy-modified" | "policy-weakened" | "line-truncated") => {
+        ("ci" | "agent", _)
+        | (_, "policy-modified" | "policy-weakened" | "line-truncated" | "hidden-unicode") => {
             "ci/policy"
         }
         _ => "other",

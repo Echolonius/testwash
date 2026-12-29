@@ -22,7 +22,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 | Languages & Configs | Rules | Median Latency | Runtime Footprint |
 | :---: | :---: | :---: | :---: |
-| **8 + CI & configs** | **52 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
+| **8 + CI & configs** | **53 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
 
 *Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · Ruby · PHP · `.github/workflows/*.yml` · `package.json` / `vitest` / `jest` / `pytest` configs*
 
@@ -292,7 +292,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 ## Rules (52)
 
 <details>
-<summary><b>View all 52 rules across 8 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
+<summary><b>View all 53 rules across 8 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
 
 | Rule ID | Severity | What it catches |
 | --- | --- | --- |
@@ -343,6 +343,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `diff/snapshot-modified` | warning | Modified or deleted `.snap` snapshot file (newly added `.snap` files stay clean) |
 | `diff/harness-modified` | warning | Shared test setup/harness file (`conftest.py`, `vitest.setup.*`, `jest.setup.*`, `spec_helper.rb`, `testmain_test.go`, `tests/common/mod.rs`) was modified |
 | `diff/line-truncated` | warning | Diff line in a test file exceeded the 8 KiB parser cap and was not inspected |
+| `diff/hidden-unicode` | error | Added line in a test, policy, or CI file contains hidden Unicode bidi or zero-width control characters (cannot be silenced by `testwash:allow`) |
 | `diff/policy-modified` | warning | PR modified `testwash.toml` or a baseline JSON file (cannot be silenced by `testwash:allow`) |
 | `diff/policy-weakened` | error | Semantic weakening of `testwash.toml` or deleted/renamed policy/baseline file (cannot be silenced by `testwash:allow`) |
 | `agent/unpinned-mcp-package` | warning *(opt-in)* | Added unpinned `npx`/`uvx` MCP package reference in agent config |
