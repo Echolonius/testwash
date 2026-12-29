@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-29
+
 ### Added
 
 - **Kotlin on par with Java, and Kotest (`src/analyzer/kotlin.rs`):** `kotlin/deleted-test` now flags a deleted Kotest test (`test("...")`, `it`, `should`, `then`, `scenario`, `"..." { }`) (#211) and a test that stays with fewer cases of `@ValueSource`, `@CsvSource`, `@NullSource` or `@EmptySource` (#212). `kotlin/added-skip` flags `xtest`, `xit`, `xcontext` and their siblings, a `!` before a Kotest name and `.config(enabled = false)` (#211), and `@DisabledOnOs`, `@EnabledIf` and the other JUnit conditions as warnings (#214). `kotlin/assertion-weakened` flags a weakened AssertK, AssertJ or Truth chain, and MockK's `verify(exactly = n) { }` that becomes `verify { }` (#213).
@@ -15,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **macOS CI & release runners (`.github/workflows/macos.yml`, `.github/workflows/release.yml`):** switched from saturated `macos-latest` arm64 and retired `macos-14` to `macos-15-intel` (still cross-compiling `aarch64-apple-darwin` release tarballs) (#280).
+- **MCP & text summary tests (`tests/integration.rs`, `src/output.rs`):** added end-to-end `testwash --mcp` stdio round-trip tests for `explain_rule` and `check_diff` baseline (#278), plus unit test coverage for suppressed/baselined counts in `--format text` (#277).
 - **Kotlin tests at the edge of a hunk (`src/analyzer/kotlin.rs`):** a test that only loses a line of its body, or whose `@Test` git aligns with that of a deleted neighbour, is no longer a `kotlin/deleted-test`, and a test moved to a file such as `src/commonTest/kotlin/SumTest.kt` cancels like one moved within `src/test/`.
 
 ## [0.23.1] - 2026-12-29
