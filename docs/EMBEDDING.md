@@ -42,6 +42,24 @@ git diff --unified=3 origin/main...HEAD | testwash \
 - **Schemas:** [`schemas/report.schema.json`](../schemas/report.schema.json) and [`schemas/receipt.schema.json`](../schemas/receipt.schema.json).
 - **Ready-made examples:** [`examples/cloudbuild.yaml`](../examples/cloudbuild.yaml), [`examples/PRESUBMIT.py`](../examples/PRESUBMIT.py), [`examples/configs/bazel-monorepo.toml`](../examples/configs/bazel-monorepo.toml).
 
+### Google Cloud Build with Bazel
+
+1. Copy the [Bazel preset](../examples/configs/bazel-monorepo.toml) to `testwash.toml` at the repository root. It ignores Bazel output trees and treats weakened build rules as errors.
+2. Start with [cloudbuild.yaml](../examples/cloudbuild.yaml). Use a pinned builder with Bash, Git and `testwash` on `PATH`. The checkout must include `HEAD`, `_BASE_REF` (default `origin/main`) and their merge base.
+3. Keep the diff and empty-diff check. Replace the final `testwash` and `echo` commands in the step with this block. [Cloud Build passes `$$` through as a single `$`](https://docs.cloud.google.com/build/docs/configuring-builds/substitute-variable-values) for Bash.
+
+```bash
+BUILD_LOG=/workspace/testwash.log
+status=0
+testwash --config testwash.toml --fail-on error --fail-on-truncated \
+  --format sarif --stats < /workspace/pr.diff > /workspace/testwash.sarif \
+  2> "$$BUILD_LOG" || status=$$?
+cat "$$BUILD_LOG" >&2
+exit "$$status"
+```
+
+`--stats` sends the scan summary to stderr. The step saves it in `$BUILD_LOG` and prints it even when the gate fails. Standard output stays separate in `/workspace/testwash.sarif`, and the step returns the original exit code.
+
 ## 3. As an MCP Server or Native Agent Hook
 
 - **MCP (stdio JSON-RPC):** run `testwash --mcp` to expose diff checking and rule listing over stdin/stdout with zero sockets.
