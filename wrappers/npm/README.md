@@ -4,10 +4,10 @@ Thin zero-dependency Node wrapper that downloads the checksum-verified [`testwas
 
 ```bash
 # Run directly from GitHub
-npx github:Echolonius/testwash#v0.24.0 --demo
+npx github:Echolonius/testwash#v0.25.0 --demo
 
 # Or add as a devDependency from GitHub
-npm install -D github:Echolonius/testwash#v0.24.0
+npm install -D github:Echolonius/testwash#v0.25.0
 ```
 
 Requires Node 18+. Verify provenance directly with `gh attestation verify`.

@@ -7,14 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-29
+
 ### Added
 
 - **Swift Testing and XCTest (`src/analyzer/swift.rs`):** `swift/added-skip` now flags `@Test(.disabled(...))` and `@Suite(.disabled(...))`, and a condition such as `.enabled(if: isCI)` as a warning (#215). `swift/deleted-test` flags a test that stays with fewer cases of `@Test(arguments: [...])`, also when the hunk shows only one end of the list (#217). `deep/tautology-assert` flags `#expect(true)`, `#expect(1 == 1)`, `#require(true)`, `XCTAssertTrue(true)` and `XCTAssertEqual(1, 1)` (#216).
+- **Ed25519 receipt signing & offline verification (`--sign-receipt`, `--verify-receipt`, `src/receipt.rs`):** zero-dep OpenSSH Ed25519 signing and offline verification for tamper-evident audit receipts (#303).
+- **Before/after regression fixture harness (`scripts/run_fixtures.py`, `fixtures/`):** zero-dep fixture runner validating real diff regressions cleanly (#304).
 
 ### Fixed
 
 - **Removed `#expect`, `#require` and `XCTUnwrap` (`src/analyzer/swift.rs`):** `swift/assertion-weakened` never saw a removed `#expect(...)` or `#require(...)` since the grammar reads them as macros. A check rewritten from XCTest to Swift Testing, such as `XCTAssertEqual(a, b)` to `#expect(a == b)`, and an edited expected value stay clean (#218).
 - **Swift tests at the edge of a hunk (`src/analyzer/swift.rs`):** a test that only loses a line of its body, or whose `@Test` git aligns with that of a deleted neighbour, is no longer a `swift/deleted-test`. New tests cover a test that moves to another file (#218).
+- **Multiline JS/TS `expect()` formatting (`src/analyzer/js.rs`):** cancels false-positive `assertion-weakened` findings on multiline `expect()` reformats with trailing commas (#307).
+
+### Changed
+
+- **Splash & docs sync (`README.md`, `docs/`):** aligned stale version and 64-rule counts across splash, `docs/social-preview.svg`, `docs/STATUS.md`, and `docs/llms.txt` (#308).
 
 ## [0.24.0] - 2026-12-29
 
