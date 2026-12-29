@@ -774,4 +774,125 @@ index 1111111..2222222 100644
             .collect();
         assert!(hits.is_empty(), "expected no findings, got: {hits:?}");
     }
+
+    /// Lines of the `deep/dead-guard-or-swallow` findings when `body` is added to a test at `path`.
+    fn dead_guard_or_swallow_hits(path: &str, body: &str) -> Vec<String> {
+        let mut diff = format!(
+            "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,1 +1,{} @@\n context\n",
+            body.lines().count() + 1
+        );
+        for line in body.lines() {
+            diff.push_str(&format!("+{line}\n"));
+        }
+        collect_findings(&parse_unified_diff(&diff))
+            .into_iter()
+            .filter(|f| f.rule_id == "deep/dead-guard-or-swallow")
+            .map(|f| f.evidence)
+            .collect()
+    }
+
+    #[test]
+    fn dead_guard_or_swallow_catches_comment_only_and_console_only_catch() {
+        let ts = "tests/auth.test.ts";
+        for (path, handler) in [
+            (ts, "} catch (e) { // ignore\n  }"),
+            (ts, "} catch (e) { /* ignore */ }"),
+            (ts, "} catch {\n    // ignore\n    /* not\n       ours */\n  }"),
+            (ts, "} catch (e) {\n    /**\n     * ignore\n     */\n  } finally {\n    close();\n  }"),
+            (ts, "} catch (e) { console.log(e); }"),
+            (ts, "} catch (e) {\n    // flaky\n    console.warn('(skipped', e)\n    console.log(e);\n  }"),
+            (ts, "} catch (e) {\n    console.error(\n      `failed: ${String(e)}`,\n      e,\n    );\n  }"),
+            ("tests/auth.test.js", "}\n  catch (e) { console.log(e) }"),
+            ("src/test/java/AuthTest.java", "} catch (Exception e) { /* ignore */ }"),
+        ] {
+            let hits = dead_guard_or_swallow_hits(
+                path,
+                &format!("  try {{\n    expect(verify('bad')).toBe(false);\n  {handler}"),
+            );
+            assert_eq!(hits.len(), 1, "{path}: {handler}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn dead_guard_or_swallow_ignores_catch_that_acts_or_guards_no_assertion() {
+        for block in [
+            "  try {\n    expect(run()).toBe(1);\n  } catch (e) { console.log(e); throw e; }",
+            "  try {\n    expect(run()).toBe(1);\n  } catch (e) {\n    // context\n    console.log(e);\n    throw e;\n  }",
+            "  try {\n    expect(run()).toBe(1);\n  } catch (e) { /* why */ throw e; }",
+            "  try {\n    run();\n    expect.fail('no error');\n  } catch (e) {\n    console.log(e);\n    expect(e.code).toBe(1);\n  }",
+            "  try {\n    expect(run()).toBe(1);\n  } catch (e) { console.log(e); done(e); }",
+            "  expect(run()).toBe(1);\n  try {\n    cleanUp();\n  } catch (e) { console.warn(e); }",
+        ] {
+            let hits = dead_guard_or_swallow_hits("tests/run.test.ts", block);
+            assert!(hits.is_empty(), "{block}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn dead_guard_or_swallow_catches_constant_true_return() {
+        for (path, guard) in [
+            ("tests/test_auth.py", "    if True:\n        return"),
+            (
+                "tests/test_auth.py",
+                "    if (True):  # for now\n\n        # later\n        return",
+            ),
+            ("tests/test_auth.py", "    if True: return"),
+            ("tests/test_auth.py", "    if 1:\n        return"),
+            (
+                "tests/auth_test.rs",
+                "    if true {\n        return;\n    }",
+            ),
+            ("tests/auth_test.rs", "    if true { return; }"),
+            ("auth_test.go", "\tif true {\n\t\treturn\n\t}"),
+            ("tests/auth.test.ts", "  if (true) return;"),
+            ("tests/auth.test.ts", "  if (true) { return; } // for now"),
+            ("tests/auth.test.js", "  if(true)\n    return;"),
+            ("tests/auth.test.tsx", "  if (true) {\n    return\n  }"),
+            (
+                "tests/AuthTests.cs",
+                "    if (true)\n    {\n        return;\n    }",
+            ),
+            ("spec/auth_spec.rb", "  if true\n    return\n  end"),
+        ] {
+            let hits = dead_guard_or_swallow_hits(path, guard);
+            assert_eq!(hits.len(), 1, "{path}: {guard}: {hits:?}");
+            assert!(hits[0].starts_with("if"), "{path}: {guard}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn dead_guard_or_swallow_ignores_dynamic_guards_and_true_without_return() {
+        for (path, guard) in [
+            (
+                "tests/test_auth.py",
+                "    if not enabled:\n        return\n    assert ok()",
+            ),
+            (
+                "tests/test_auth.py",
+                "    if True_ish: return\n    assert ok()",
+            ),
+            ("tests/test_auth.py", "    if True:\n        assert ok()"),
+            (
+                "tests/auth_test.rs",
+                "    if !supported() {\n        return;\n    }\n    assert!(ok());",
+            ),
+            (
+                "tests/auth_test.rs",
+                "    if true && supported() {\n        return;\n    }\n    assert!(ok());",
+            ),
+            (
+                "auth_test.go",
+                "\tif testing.Short() {\n\t\treturn\n\t}\n\tt.Fatal(\"no\")",
+            ),
+            (
+                "tests/auth.test.ts",
+                "  if (trueish) return;\n  expect(ok()).toBe(true);",
+            ),
+            ("tests/auth.test.ts", "  if (true) returned += 1;"),
+            ("tests/auth.test.ts", "  if (true) return 'fixture';"),
+        ] {
+            let hits = dead_guard_or_swallow_hits(path, guard);
+            assert!(hits.is_empty(), "{path}: {guard}: {hits:?}");
+        }
+    }
 }
