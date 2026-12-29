@@ -297,7 +297,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "deep/tautology-assert",
         name: "DeepTautologyAssert",
-        short_description: "Added trivial tautology assertion (e.g., assert True, assert 1 == 1, assert_eq!(x, x), expect(true).toBe(true))",
+        short_description: "Added trivial tautology assertion (e.g., assert True, assert 1 == 1, assert_eq!(x, x), expect(true).toBe(true), assertThat(true).isTrue())",
         default_severity: Severity::Error,
     },
     RuleMeta {

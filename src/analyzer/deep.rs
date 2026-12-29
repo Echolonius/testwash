@@ -2,10 +2,39 @@ use crate::analyzer::{is_test_path, normalize_ws};
 use crate::diff::{DiffLine, FileDiff, LineKind};
 use crate::model::{Finding, Language, Severity};
 
+/// `assertThat(true).isTrue()` (AssertJ, Truth) or `true.Should().BeTrue()` (FluentAssertions).
+fn is_fluent_tautology(compact: &str) -> bool {
+    let java = ["Assertions.", "Truth."]
+        .iter()
+        .find_map(|class| compact.strip_prefix(class))
+        .unwrap_or(compact)
+        .strip_prefix("assertThat(");
+    [("true", "True"), ("false", "False")]
+        .into_iter()
+        .any(|(value, check)| {
+            let java_chain = java
+                .and_then(|s| s.strip_prefix(value))
+                .and_then(|s| s.strip_prefix(')'));
+            let csharp_check = compact
+                .strip_prefix(value)
+                .or_else(|| compact.strip_prefix(&format!("({value})")))
+                .and_then(|s| s.strip_prefix(".Should()."));
+            java_chain.is_some_and(|chain| {
+                chain.ends_with(&format!(".is{check}()"))
+                    || chain.ends_with(&format!(".isEqualTo({value})"))
+            }) || csharp_check.is_some_and(|s| {
+                s.starts_with(&format!("Be{check}(")) || s == format!("Be({value})")
+            })
+        })
+}
+
 fn is_tautology_line(content: &str) -> bool {
     let norm = normalize_ws(content);
     let t = norm.trim().trim_end_matches(';');
     let compact = t.replace(' ', "");
+    if is_fluent_tautology(&compact) {
+        return true;
+    }
     if let Some(rest) = t.strip_prefix("assert ") {
         let head = rest.split(',').next().unwrap_or(rest).trim();
         let head_unparen = head
@@ -707,8 +736,17 @@ fn is_dropped_result_check(
 }
 
 /// Whether an `if` on a literal true (`if True:`, `if (true)`, `if true {`) leads straight to a
-/// bare `return`, on the same line or on the next significant one.
+/// bare `return`, on the same line or on the next significant one. Ruby also has `return if true`.
 fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> bool {
+    let is_comment = |s: &str| s.starts_with("//") || s.starts_with("/*") || s.starts_with('#');
+    let ends_after = |s: &str| s.trim_start().is_empty() || is_comment(s.trim_start());
+    if lang == Language::Ruby
+        && trimmed
+            .strip_prefix("return if true")
+            .is_some_and(ends_after)
+    {
+        return true;
+    }
     let Some(cond) = trimmed.strip_prefix("if").map(str::trim_start) else {
         return false;
     };
@@ -716,7 +754,7 @@ fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> 
         Language::Python => ["True:", "(True):", "1:"]
             .iter()
             .find_map(|guard| cond.strip_prefix(guard)),
-        Language::Ruby => (cond == "true").then_some(""),
+        Language::Ruby => cond.strip_prefix("true").filter(|t| ends_after(t)),
         Language::Rust | Language::Go => cond
             .strip_prefix("true")
             .and_then(|t| t.trim_start().strip_prefix('{')),
@@ -739,7 +777,6 @@ fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> 
     let Some(after_guard) = after_guard else {
         return false;
     };
-    let is_comment = |s: &str| s.starts_with("//") || s.starts_with("/*") || s.starts_with('#');
     std::iter::once(after_guard)
         .chain(new_side(rest))
         .map(str::trim)
@@ -747,7 +784,7 @@ fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> 
         .and_then(|s| s.strip_prefix("return"))
         .map(|s| s.trim_start())
         .map(|s| s.strip_prefix(';').unwrap_or(s).trim_start())
-        .is_some_and(|s| s.is_empty() || s.starts_with('}') || is_comment(s))
+        .is_some_and(|s| ends_after(s) || s.starts_with('}'))
 }
 
 /// Whether `trimmed` opens a `catch` block that lets an assertion failure pass. A block that only
