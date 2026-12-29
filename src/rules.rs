@@ -271,6 +271,24 @@ pub const RULES: &[RuleMeta] = &[
         default_severity: Severity::Error,
     },
     RuleMeta {
+        id: "swift/deleted-test",
+        name: "SwiftDeletedTest",
+        short_description: "Swift XCTest/Swift Testing function (func test* / @Test) was deleted",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
+        id: "swift/added-skip",
+        name: "SwiftAddedSkip",
+        short_description: "Swift test skip (XCTSkip / XCTSkipIf / XCTSkipUnless / withKnownIssue) was added",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
+        id: "swift/assertion-weakened",
+        name: "SwiftAssertionWeakened",
+        short_description: "Swift test assertion (XCTAssert* / #expect / #require) was removed",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
         id: "ci/workflow-weakened",
         name: "CiWorkflowWeakened",
         short_description: "CI config added a setting or command that lets tests fail or be skipped (e.g., continue-on-error: true, || true)",
@@ -418,8 +436,8 @@ mod tests {
     #[test]
     fn rule_registry_invariants_hold() {
         let valid_prefixes = [
-            "rust", "python", "js", "go", "java", "csharp", "ruby", "php", "cpp", "kotlin", "ci",
-            "deep", "diff", "agent",
+            "rust", "python", "js", "go", "java", "csharp", "ruby", "php", "cpp", "kotlin",
+            "swift", "ci", "deep", "diff", "agent",
         ];
         let mut ids = HashSet::new();
         let mut names = HashSet::new();

@@ -13,6 +13,7 @@ mod php;
 mod python;
 mod ruby;
 mod rust;
+mod swift;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -102,6 +103,7 @@ pub fn analyze_files(files: &[FileDiff]) -> Result<Vec<Finding>> {
             Language::Php => "php",
             Language::Cpp => "cpp",
             Language::Kotlin => "kotlin",
+            Language::Swift => "swift",
             Language::JavaScript | Language::TypeScript | Language::Tsx => "js",
             Language::Yaml => unreachable!(),
         };
@@ -116,6 +118,7 @@ pub fn analyze_files(files: &[FileDiff]) -> Result<Vec<Finding>> {
             Language::Php => php::analyze(file)?,
             Language::Cpp => cpp::analyze(file)?,
             Language::Kotlin => kotlin::analyze(file)?,
+            Language::Swift => swift::analyze(file)?,
             Language::JavaScript | Language::TypeScript | Language::Tsx => js::analyze(file, lang)?,
             Language::Yaml => unreachable!(),
         };
