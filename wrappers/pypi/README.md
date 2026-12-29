@@ -4,11 +4,11 @@ Thin stdlib-only Python wrapper that downloads the checksum-verified [`testwash`
 
 ```bash
 # Run directly from GitHub via uvx or pipx
-uvx --from "git+https://github.com/Echolonius/testwash.git@v0.23.1#subdirectory=wrappers/pypi" testwash --demo
-pipx run --spec "git+https://github.com/Echolonius/testwash.git@v0.23.1#subdirectory=wrappers/pypi" testwash --demo
+uvx --from "git+https://github.com/Echolonius/testwash.git@v0.23.2#subdirectory=wrappers/pypi" testwash --demo
+pipx run --spec "git+https://github.com/Echolonius/testwash.git@v0.23.2#subdirectory=wrappers/pypi" testwash --demo
 
 # Or install directly with pip
-pip install "git+https://github.com/Echolonius/testwash.git@v0.23.1#subdirectory=wrappers/pypi"
+pip install "git+https://github.com/Echolonius/testwash.git@v0.23.2#subdirectory=wrappers/pypi"
 ```
 
 Requires Python 3.9+. Verify provenance directly with `gh attestation verify`.

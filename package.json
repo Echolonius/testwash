@@ -1,6 +1,6 @@
 {
   "name": "testwash",
-  "version": "0.23.1",
+  "version": "0.23.2",
   "description": "Fast, zero-LLM, cross-language test-weakening CI gate (direct GitHub wrapper around the checksum-verified release binary).",
   "license": "MIT",
   "repository": {
