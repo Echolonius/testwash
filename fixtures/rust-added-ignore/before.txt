@@ -1,0 +1,4 @@
+#[test]
+fn parses_valid_input() {
+    assert_eq!(parse("ok"), 1);
+}
