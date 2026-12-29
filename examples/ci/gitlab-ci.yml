@@ -1,0 +1,13 @@
+# Drop-in GitLab CI job for testwash (copy into .gitlab-ci.yml)
+testwash:
+  stage: test
+  image: debian:bookworm-slim
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git
+    - curl -fsSL https://raw.githubusercontent.com/Echolonius/testwash/main/scripts/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+  script:
+    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - testwash --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --head HEAD --fail-on error --format text

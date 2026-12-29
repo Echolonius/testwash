@@ -1,0 +1,7 @@
+# Drop-in Buildkite pipeline step for testwash (merge into .buildkite/pipeline.yml)
+steps:
+  - label: ":mag: testwash"
+    command: |
+      curl -fsSL https://raw.githubusercontent.com/Echolonius/testwash/main/scripts/install.sh | sh
+      git fetch origin "${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-main}"
+      "$HOME/.local/bin/testwash" --base "origin/${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-main}" --head HEAD --fail-on error --format text

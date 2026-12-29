@@ -24,7 +24,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 | :---: | :---: | :---: | :---: |
 | **9 + CI & configs** | **56 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
 
-*Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · C/C++ · Ruby · PHP · GitHub Actions / GitLab CI / CircleCI / Buildkite YAML · `package.json` / `vitest` / `jest` / `pytest` configs*
+*Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · C/C++ · Ruby · PHP · GitHub Actions / GitLab CI / CircleCI / Buildkite / Azure Pipelines YAML · `package.json` / `vitest` / `jest` / `pytest` configs*
 
 ![testwash standalone offline HTML report showing findings across multiple languages](docs/report-preview.svg)
 

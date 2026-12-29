@@ -1,0 +1,19 @@
+# Drop-in Azure Pipelines job for testwash (merge into azure-pipelines.yml)
+trigger:
+  - main
+
+pr:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+    fetchDepth: 0
+  - script: |
+      curl -fsSL https://raw.githubusercontent.com/Echolonius/testwash/main/scripts/install.sh | sh
+      BASE="origin/$(System.PullRequest.TargetBranchName)"
+      git fetch origin "$(System.PullRequest.TargetBranchName)"
+      "$HOME/.local/bin/testwash" --base "$BASE" --head HEAD --fail-on error --format text
+    displayName: Run testwash test-weakening gate

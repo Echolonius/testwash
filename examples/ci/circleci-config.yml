@@ -1,0 +1,22 @@
+# Drop-in CircleCI job for testwash (merge into .circleci/config.yml)
+version: 2.1
+
+jobs:
+  testwash:
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - checkout
+      - run:
+          name: Install testwash
+          command: curl -fsSL https://raw.githubusercontent.com/Echolonius/testwash/main/scripts/install.sh | sh
+      - run:
+          name: Scan PR diff for weakened tests
+          command: |
+            git fetch origin main
+            "$HOME/.local/bin/testwash" --base origin/main --head HEAD --fail-on error --format text
+
+workflows:
+  ci:
+    jobs:
+      - testwash

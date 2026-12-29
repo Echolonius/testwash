@@ -7,6 +7,7 @@ enum Provider {
     GitLab,
     CircleCi,
     Buildkite,
+    AzurePipelines,
 }
 
 impl Provider {
@@ -22,6 +23,9 @@ impl Provider {
             Some(Self::CircleCi)
         } else if is_yaml && norm.contains("/.buildkite/") {
             Some(Self::Buildkite)
+        } else if norm.ends_with("/azure-pipelines.yml") || norm.ends_with("/azure-pipelines.yaml")
+        {
+            Some(Self::AzurePipelines)
         } else {
             None
         }
@@ -33,6 +37,7 @@ impl Provider {
             Self::GitLab => "GitLab CI pipeline",
             Self::CircleCi => "CircleCI config",
             Self::Buildkite => "Buildkite pipeline",
+            Self::AzurePipelines => "Azure Pipelines config",
         }
     }
 }
@@ -86,8 +91,18 @@ fn is_weakening_ci_line(provider: Provider, line: &str) -> Option<&'static str> 
                 return Some("allow_failure: true");
             }
             (Provider::GitLab, "when") if v == "never" => return Some("when: never"),
-            (Provider::Buildkite, "soft_fail") if v == "true" || v == "yes" => {
+            (Provider::Buildkite, "soft_fail")
+                if v == "true"
+                    || v == "yes"
+                    || (v.starts_with('[') && v.contains("exit_status")) =>
+            {
                 return Some("soft_fail: true");
+            }
+            (Provider::AzurePipelines, "continueonerror") if v == "true" || v == "yes" => {
+                return Some("continueOnError: true");
+            }
+            (Provider::AzurePipelines, "enabled") if v == "false" || v == "no" => {
+                return Some("enabled: false");
             }
             _ => {}
         }
@@ -614,5 +629,63 @@ index 1111111..2222222 100644
             "GitHub Actions workflow weakened with `if: false`",
         ];
         assert_eq!(ci_patterns(".github/workflows/ci.yml", &added), expected);
+    }
+
+    #[test]
+    fn buildkite_soft_fail_object_and_gitlab_nested_rules() {
+        let bk_added = [
+            "    soft_fail: [{ exit_status: 1 }]",
+            "    soft_fail: [{ exit_status: \"*\" }]",
+            "    soft_fail: false",
+        ];
+        assert_eq!(
+            ci_patterns(".buildkite/pipeline.yml", &bk_added),
+            [
+                "Buildkite pipeline weakened with `soft_fail: true`",
+                "Buildkite pipeline weakened with `soft_fail: true`",
+            ]
+        );
+
+        let gl_added = [
+            "  rules:",
+            "    - if: '$CI_PIPELINE_SOURCE == \"merge_request_event\"'",
+            "      when: always",
+            "    - if: '$CI_COMMIT_BRANCH == \"main\"'",
+            "      when: never",
+            "    - when: on_success",
+        ];
+        assert_eq!(
+            ci_patterns(".gitlab-ci.yml", &gl_added),
+            ["GitLab CI pipeline weakened with `when: never`"]
+        );
+    }
+
+    #[test]
+    fn azure_pipelines_flags_continue_on_error_enabled_false_and_shared_patterns() {
+        let added = [
+            "  continueOnError: true",
+            "  - continueOnError: true",
+            "  enabled: false",
+            "  script: pytest || true",
+            "  script: set +e",
+        ];
+        let expected = [
+            "Azure Pipelines config weakened with `continueOnError: true`",
+            "Azure Pipelines config weakened with `continueOnError: true`",
+            "Azure Pipelines config weakened with `enabled: false`",
+            "Azure Pipelines config weakened with `|| true`",
+            "Azure Pipelines config weakened with `set +e`",
+        ];
+        for path in ["azure-pipelines.yml", "ci/azure-pipelines.yaml"] {
+            assert_eq!(ci_patterns(path, &added), expected, "{path}");
+        }
+        let benign = [
+            "  continueOnError: false",
+            "  enabled: true",
+            "  # continueOnError: true",
+            "  script: pytest",
+        ];
+        assert!(ci_patterns("azure-pipelines.yml", &benign).is_empty());
+        assert!(ci_patterns("other-azure.yml", &added[..3]).is_empty());
     }
 }
