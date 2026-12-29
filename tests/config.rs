@@ -454,6 +454,53 @@ fn ruby_and_php_wildcard_selectors_are_valid() {
 }
 
 #[test]
+fn cli_list_rules_json_includes_maturity_for_builtin_and_custom_rules() {
+    let dir = tempdir().unwrap();
+    let config = dir.path().join("testwash.toml");
+    fs::write(
+        &config,
+        r#"
+[[custom_rules]]
+id = "custom/todo-skip"
+pattern = "SKIP_ME"
+"#,
+    )
+    .unwrap();
+
+    let output = Command::cargo_bin("testwash")
+        .unwrap()
+        .arg("--config")
+        .arg(config)
+        .args(["--list-rules", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let rules: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(rules.iter().any(|r| r["id"] == "custom/todo-skip"));
+    assert!(rules.iter().any(|r| r["id"] == "rust/deleted-test"));
+
+    for rule in rules {
+        for field in ["id", "name", "default_severity", "active", "description"] {
+            assert!(
+                rule[field].as_str().is_some_and(|s| !s.is_empty()),
+                "missing or empty {field} in {rule}"
+            );
+        }
+        if rule["id"] == "custom/todo-skip" {
+            assert_eq!(rule["maturity"], "custom");
+        } else {
+            assert!(
+                matches!(
+                    rule["maturity"].as_str(),
+                    Some("stable" | "beta" | "experimental")
+                ),
+                "unexpected maturity in {rule}"
+            );
+        }
+    }
+}
+
+#[test]
 fn custom_rules_match_added_non_comment_lines_only() {
     let cfg = Config::from_toml_str(
         r#"
