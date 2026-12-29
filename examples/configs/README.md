@@ -10,6 +10,8 @@ Pick the starter closest to your repository and copy it to `./testwash.toml`:
 | AI eval / benchmark harness | [`eval-harness.toml`](eval-harness.toml) | `strict` profile + `deep/early-exit-bypass` + `deep/prod-test-env-branch` + `agent/*` |
 | Legacy repo (incremental rollout) | [`legacy-ratchet.toml`](legacy-ratchet.toml) | Fails only on *newly introduced* findings via `--baseline` |
 | Robotics / simulation / HPC | [`robotics-hpc.toml`](robotics-hpc.toml) | Flags `GTEST_SKIP()`, `DISABLED_`, GPU skips, and `skip_tests` via `[[custom_rules]]` |
+| Rust Cargo workspace | [`rust-workspace.toml`](rust-workspace.toml) | `standard` profile tuned for multi-crate Rust repos |
+| Bazel multi-language monorepo | [`bazel-monorepo.toml`](bazel-monorepo.toml) | Guards `BUILD`/`BUILD.bazel` `manual` tags, GoogleTest skips, and ignores `bazel-*` outputs |
 
 ```sh
 # Example: adopt the eval-harness preset

@@ -1,0 +1,27 @@
+# Starter policy for Bazel / multi-language monorepos (C++, Java, Go, Python, Rust).
+# Copy to `testwash.toml` at your repository root and verify with:
+#   testwash --config testwash.toml --list-rules
+#
+# Built-in coverage included automatically in `standard`:
+#   - `ci/workflow-weakened`: Bazel BUILD / BUILD.bazel `tags = ["manual"]` and deleted `*_test(` targets
+#   - `diff/added-skip`: C++ GoogleTest `DISABLED_` / `GTEST_SKIP()`, Kotlin `@Ignore`/`@Disabled`, Swift `XCTSkip`
+#   - `diff/test-file-deleted`: deleted `.cc`/`.cpp`/`.cxx`/`.kt`/`.swift`/`.dart` test files
+#   - `diff/hidden-unicode`: Trojan Source bidi overrides and invisible zero-width controls
+
+profile = "standard"
+fail_on = "error"
+allow_inline_comments = false
+
+ignore = [
+  "bazel-bin/**",
+  "bazel-out/**",
+  "bazel-testlogs/**",
+  "third_party/**",
+  "vendor/**",
+]
+
+[rules]
+"diff/hidden-unicode" = "error"
+"diff/policy-weakened" = "error"
+"ci/workflow-weakened" = "error"
+"diff/added-skip" = "warning"

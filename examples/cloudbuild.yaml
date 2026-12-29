@@ -1,0 +1,28 @@
+# Drop-in Google Cloud Build example for testwash.
+# Pin the container image to a verified @sha256: digest in production.
+#
+# Usage:
+#   gcloud builds submit --config examples/cloudbuild.yaml \
+#     --substitutions=_BASE_REF=origin/main
+
+substitutions:
+  _BASE_REF: origin/main
+  _TESTWASH_IMAGE: ghcr.io/echolonius/testwash:v0.19.0
+
+steps:
+  - id: testwash-sarif
+    name: gcr.io/cloud-builders/git
+    entrypoint: bash
+    args:
+      - -euo
+      - pipefail
+      - -c
+      - |
+        git diff --unified=3 "${_BASE_REF}...HEAD" > /workspace/pr.diff
+        if [ ! -s /workspace/pr.diff ]; then
+          echo "testwash: empty diff, nothing to check."
+          exit 0
+        fi
+        # Ensure testwash binary is available on PATH or in a pinned build step.
+        testwash --fail-on error --fail-on-truncated --format sarif < /workspace/pr.diff > /workspace/testwash.sarif
+        echo "testwash: SARIF report written to /workspace/testwash.sarif"
