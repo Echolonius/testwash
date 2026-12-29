@@ -26,7 +26,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 
 ## Verified Audit History (Real Merged OSS PRs)
 
-Total real merged OSS PRs audited across sessions: **106+** across 21 major repos.
+Total real merged OSS PRs audited across sessions: **121+** across 24 major repos.
 
 | Version | Repos audited | Result (`--fail-on error`) | Notes |
 | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ Total real merged OSS PRs audited across sessions: **106+** across 21 major repo
 | `v0.16.0` | `rubocop/rubocop` (10), `sebastianbergmann/phpunit` (4), `laravel/framework` (6) | 19/20 clean; `laravel/framework#63076` genuinely caught (`$this->markTestSkipped`) | **0 false positives**; all 20 pinned at the time (80 total in `v0.16.0`) |
 | `v0.20.0` | `google/googletest` (5), `abseil/abseil-cpp` (5), `bazelbuild/bazel` (5) | 14/15 clean; `bazel#34066` accurately surfaced intentional deletion of `testSymlinkCreationFailsForDirectory` | **0 false positives** (incl. 254-file `abseil-cpp#2848`); C++ AST (`tree-sitter-cpp`, `beta`) re-verified clean on `googletest#5238` & `abseil#2848` |
 | `v0.20.0` | `openai/codex` (5), `openai/openai-python` (5), `openai/tiktoken` (5) | 15/15 clean after `rust.rs` fix (`codex#71239` paired nearest-line `assert!(matches!(... if actual == &response))`) | **0 false positives**; all 5 recent `openai-python` PRs were dep bumps; `codex#71239` (44 files) clean |
+| `v0.20.0` *(main)* | `google/protobuf` (5), `grpc/grpc` (5), `envoyproxy/envoy` (5) | 13/15 clean (`envoy` 5/5, `protobuf` 4/5, `grpc` 4/5) | `protobuf#32485` migrated `TEST` → `PB_TEST` macro; `cpp/*` remains `beta` while gathering broader C++ signal |
 
 **Adversarial suite (`benchmarks/manifest.json`):** 39/39 checked-in patches caught (**105 total manifest entries**: 39 adversarial + 66 real merged OSS PRs across Rust, Python, TS/JS, Go, Java, C#, Ruby, PHP, Dart, CI, runner configs, harnesses, and policy).
 
