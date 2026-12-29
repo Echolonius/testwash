@@ -207,7 +207,7 @@ Start at the depth your repo wants — from a single line inside an **existing**
   with:
     fetch-depth: 0
 
-- uses: Echolonius/testwash@v0.20.0
+- uses: Echolonius/testwash@v0.21.0
   with:
     format: sarif
     sarif-file: testwash.sarif
@@ -261,14 +261,14 @@ With the default `--fail-on warning`, `testwash` exits `1` on errors or warnings
 ```yaml
 repos:
   - repo: https://github.com/Echolonius/testwash
-    rev: v0.20.0
+    rev: v0.21.0
     hooks:
       - id: testwash
 ```
 
 **PR comment (Markdown):**
 ```yaml
-- uses: Echolonius/testwash@v0.20.0
+- uses: Echolonius/testwash@v0.21.0
   id: tw
   continue-on-error: true
   with:

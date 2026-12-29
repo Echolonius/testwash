@@ -5,15 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.21.0] - 2026-12-29
 
 ### Added
 
-- **GitLab CI, CircleCI & Buildkite coverage (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now also scans `*.gitlab-ci.yml` (plus `allow_failure: true` and `when: never`), `.circleci/config.yml`, and `.buildkite/*.yml` / `*.yaml` (plus `soft_fail: true`), and names the provider in its message. `diff/hidden-unicode` covers the Buildkite files too.
+- **GitLab CI, CircleCI, Buildkite & Azure Pipelines coverage (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now scans `*.gitlab-ci.yml` (`allow_failure: true`, `when: never`), `.circleci/config.yml`, `.buildkite/*.yml` / `*.yaml` (`soft_fail: true` and inline `soft_fail: [{ exit_status: ... }]`), and `azure-pipelines.yml` / `.yaml` (`continueOnError: true`, `enabled: false`), and names the provider in its message. `diff/hidden-unicode` covers all CI provider files too (#139, #142, #146).
+- **CI drop-in recipes (`examples/ci/`):** added copy-paste starter jobs for GitLab CI, CircleCI, Buildkite, and Azure Pipelines (#148).
+- **Self-verified no-binary-blob guarantee (`TRANSPARENCY.md`, `scripts/check_sync.py`):** enforces zero `.wasm`/`.bin`/`.dll`/`.so`/`.dylib` blobs and zero `include_bytes!` payloads under `src/`.
+- **Social preview & animated demo assets (`docs/`):** added `docs/social-preview.svg`, 1280×640 `docs/social-preview.png`, and pure-CSS animated `docs/demo-blocking.svg` linked in a collapsible `README.md` block.
+- **Expanded test coverage:** `diff/hidden-unicode` ranges & BOM edges (#130), offline `scripts/audit_oss_prs.py` unit tests (#131), Rust `matches!` equality guards (#132), `--no-config` malformed TOML (#136), `--list-rules --format json` maturity contract (#138), and `--no-evidence` across all 6 formats + `--fail-on never` receipt verdict (#140).
 
 ### Fixed
 
-- **CI keys that open a list item (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now catches `- continue-on-error: true` and `- if: false`.
+- **CI keys that open a list item (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now catches `- continue-on-error: true`, `- if: false`, `- when: never`, `- soft_fail: true`, and `- continueOnError: true` (#139, #146).
+- **CodeQL Action deprecation (`.github/workflows/`):** upgraded `github/codeql-action/upload-sarif` from `v3` to pinned `v4.39.7` (#141).
+- **README sync:** updated jump link and heading from `Rules (52)` to `Rules (56)` and listed `C/C++` plus all 5 CI providers (#137).
 
 ## [0.20.0] - 2026-12-28
 
