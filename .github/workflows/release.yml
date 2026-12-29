@@ -23,7 +23,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             asset: testwash-linux-aarch64
             archive: tar.gz
-          - os: macos-latest
+          - os: macos-14
             target: aarch64-apple-darwin
             asset: testwash-macos-arm64
             archive: tar.gz

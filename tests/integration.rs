@@ -830,3 +830,88 @@ fn list_rules_json_outputs_valid_catalog() {
         "missing expected rule entry"
     );
 }
+
+#[test]
+fn cli_junit_format_and_summary_only_mode() {
+    let out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--demo", "--format", "junit"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let xml = String::from_utf8(out.stdout).unwrap();
+    assert!(xml.starts_with("<?xml version=\"1.0\""));
+    assert!(xml.contains("<testsuites "));
+    assert!(xml.contains("<failure "));
+
+    let sum = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--demo", "--summary-only"])
+        .output()
+        .unwrap();
+    assert_eq!(sum.status.code(), Some(1));
+    assert!(sum.stdout.is_empty());
+    let stderr = String::from_utf8(sum.stderr).unwrap();
+    assert!(stderr.contains("testwash: "), "stderr={stderr}");
+    assert!(stderr.contains("finding(s)"), "stderr={stderr}");
+}
+
+#[test]
+fn cli_receipt_bind_binary_emits_64_hex_sha256() {
+    let dir = tempfile::tempdir().unwrap();
+    let receipt_path = dir.path().join("receipt.json");
+    let out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args([
+            "--no-config",
+            "--demo",
+            "--receipt-bind-binary",
+            "--receipt",
+            receipt_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&receipt_path).unwrap()).unwrap();
+    let hash = v["binary_sha256"].as_str().expect("binary_sha256 field");
+    assert_eq!(hash.len(), 64);
+    assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
+}
+
+#[test]
+fn cli_diff_file_handles_empty_bom_crlf_and_missing() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let empty = dir.path().join("empty.diff");
+    std::fs::write(&empty, "").unwrap();
+    let out_empty = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", empty.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(out_empty.status.code(), Some(0));
+
+    let crlf_bom = dir.path().join("crlf_bom.diff");
+    std::fs::write(
+        &crlf_bom,
+        "\u{FEFF}diff --git a/tests/a.rs b/tests/a.rs\r\n--- a/tests/a.rs\r\n+++ b/tests/a.rs\r\n@@ -1,2 +1,3 @@\r\n+#[ignore]\r\n #[test]\r\n fn t() {}\r\n",
+    )
+    .unwrap();
+    let out_crlf = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", crlf_bom.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(out_crlf.status.code(), Some(1));
+    assert!(String::from_utf8(out_crlf.stdout)
+        .unwrap()
+        .contains("rust/added-ignore"));
+
+    let missing = dir.path().join("missing.diff");
+    let out_missing = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", missing.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(out_missing.status.code(), Some(2));
+}

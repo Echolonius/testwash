@@ -11,7 +11,9 @@ use testwash::config::{
     is_valid_rule_selector, Config, FailOn, Profile, RuleMode, DEFAULT_CONFIG_TEMPLATE,
 };
 use testwash::demo::DEMO_DIFF;
-use testwash::output::{redact_evidence, render, render_hook_for, HookTarget, OutputFormat};
+use testwash::output::{
+    format_summary_only, redact_evidence, render, render_hook_for, HookTarget, OutputFormat,
+};
 use testwash::receipt::{sha256_hex, VerificationReceipt};
 use testwash::rules::RULES;
 
@@ -25,6 +27,7 @@ enum FormatArg {
     Html,
     Markdown,
     Hook,
+    Junit,
 }
 
 impl From<FormatArg> for OutputFormat {
@@ -36,6 +39,7 @@ impl From<FormatArg> for OutputFormat {
             FormatArg::Html => Self::Html,
             FormatArg::Markdown => Self::Markdown,
             FormatArg::Hook => Self::Hook,
+            FormatArg::Junit => Self::Junit,
         }
     }
 }
@@ -217,6 +221,10 @@ struct Cli {
     /// Print a single stderr summary line with scan statistics
     #[arg(long)]
     stats: bool,
+
+    /// Print only a compact outcome summary line to stderr (useful for large monorepo PRs)
+    #[arg(long)]
+    summary_only: bool,
 
     /// Run as a zero-dependency stdio MCP server (JSON-RPC 2.0)
     #[arg(long)]
@@ -688,6 +696,10 @@ fn run() -> Result<u8> {
     }
     if cli.no_evidence {
         redact_evidence(&mut report);
+    }
+    if cli.summary_only {
+        eprintln!("{}", format_summary_only(&report));
+        return Ok(if failed { 1 } else { 0 });
     }
     if matches!(cli.format, FormatArg::Hook) {
         let h = render_hook_for(&report, failed, cli.hook_target.into())?;

@@ -12,6 +12,7 @@ pub enum OutputFormat {
     Html,
     Markdown,
     Hook,
+    Junit,
 }
 
 /// Redact raw source snippets from every finding in place for secret-sensitive CI logs
@@ -37,6 +38,70 @@ pub fn render(report: &Report, format: OutputFormat) -> Result<String> {
         OutputFormat::Html => Ok(render_html(report)),
         OutputFormat::Markdown => Ok(render_markdown(report)),
         OutputFormat::Hook => render_hook(report, report.summary.total > 0),
+        OutputFormat::Junit => Ok(render_junit(report)),
+    }
+}
+
+/// Render a zero-dependency JUnit XML report for Jenkins, GitLab, and CircleCI test UIs.
+fn render_junit(report: &Report) -> String {
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    if report.findings.is_empty() {
+        out.push_str(&format!(
+            "<testsuites tests=\"1\" failures=\"0\" errors=\"0\">\n  <testsuite name=\"testwash\" tests=\"1\" failures=\"0\" errors=\"0\">\n    <testcase classname=\"testwash\" name=\"clean ({} file(s))\"/>\n  </testsuite>\n</testsuites>\n",
+            report.summary.files_scanned
+        ));
+        return out;
+    }
+    let total = report.findings.len();
+    out.push_str(&format!(
+        "<testsuites tests=\"{total}\" failures=\"{total}\" errors=\"0\">\n  <testsuite name=\"testwash\" tests=\"{total}\" failures=\"{total}\" errors=\"0\">\n"
+    ));
+    for f in &report.findings {
+        let cls = escape_html(&f.rule_id);
+        let name = escape_html(&format!("{}:{}", f.file, f.line));
+        let msg = escape_html(&f.message);
+        let body = escape_html(&format!(
+            "[{}] {} {}:{}: {}\n{}",
+            f.severity.as_str().to_ascii_uppercase(),
+            f.rule_id,
+            f.file,
+            f.line,
+            f.message,
+            f.evidence
+        ));
+        out.push_str(&format!(
+            "    <testcase classname=\"{cls}\" name=\"{name}\">\n      <failure type=\"{cls}\" message=\"{msg}\">{body}</failure>\n    </testcase>\n"
+        ));
+    }
+    out.push_str("  </testsuite>\n</testsuites>\n");
+    out
+}
+
+/// Compact one-line summary for `--summary-only` stderr output on large monorepo PRs.
+pub fn format_summary_only(report: &Report) -> String {
+    let outcome = format_outcome_summary(&report.findings);
+    let note = format_counts_note(report.summary.suppressed, report.summary.baselined, false);
+    if report.findings.is_empty() {
+        format!(
+            "testwash: clean (0 findings across {} file(s)){note}",
+            report.summary.files_scanned
+        )
+    } else if outcome.is_empty() {
+        format!(
+            "testwash: {} finding(s) ({} error(s), {} warning(s)) across {} file(s){note}",
+            report.summary.total,
+            report.summary.errors,
+            report.summary.warnings,
+            report.summary.files_scanned
+        )
+    } else {
+        format!(
+            "testwash: {} finding(s) ({} error(s), {} warning(s)) across {} file(s) — {outcome}{note}",
+            report.summary.total,
+            report.summary.errors,
+            report.summary.warnings,
+            report.summary.files_scanned
+        )
     }
 }
 
@@ -1173,5 +1238,44 @@ mod tests {
                 assert!(rule.get(key).is_some(), "rule missing {key}: {rule}");
             }
         }
+    }
+
+    #[test]
+    fn junit_xml_escapes_special_chars_for_clean_and_flagged_reports() {
+        use super::{format_summary_only, render, OutputFormat};
+        use crate::model::{Report, Summary};
+
+        let clean = Report {
+            version: "0.23.0".into(),
+            summary: Summary::from_findings(&[], 2),
+            findings: vec![],
+        };
+        let xml_clean = render(&clean, OutputFormat::Junit).unwrap();
+        assert!(xml_clean.starts_with("<?xml version=\"1.0\""));
+        assert!(xml_clean.contains("failures=\"0\""));
+        assert_eq!(
+            format_summary_only(&clean),
+            "testwash: clean (0 findings across 2 file(s))"
+        );
+
+        let findings = vec![Finding {
+            rule_id: "rust/added-ignore".into(),
+            severity: Severity::Error,
+            language: Language::Rust,
+            file: "tests/a&b.rs".into(),
+            line: 5,
+            message: "Added <ignore> \"attr\"".into(),
+            evidence: "#[ignore]".into(),
+        }];
+        let flagged = Report {
+            version: "0.23.0".into(),
+            summary: Summary::from_findings(&findings, 1),
+            findings,
+        };
+        let xml = render(&flagged, OutputFormat::Junit).unwrap();
+        assert!(xml.contains("failures=\"1\""));
+        assert!(xml.contains("tests/a&amp;b.rs:5"));
+        assert!(xml.contains("&lt;ignore&gt;"));
+        assert!(format_summary_only(&flagged).contains("1 skipped"));
     }
 }
