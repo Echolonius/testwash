@@ -6,7 +6,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 
 ## Snapshot
 
-- **Latest tag:** `v0.19.0` (adds outcome-grouped Test-Changes Inventory summary in `--format markdown`, split strictly blocking `macos.yml`, progressive-disclosure README polish, issue templates, and community PRs `#87`–`#90`, `#95`–`#97`, `#99`)
+- **Latest tag:** `v0.20.0` (53 rules including `diff/hidden-unicode`, `--no-evidence`, `--fail-on-truncated`, `--policy-base`, `--receipt-bind-binary`, C++ GoogleTest, Bazel `BUILD`, `.codex/config.toml`, `--hook-target gemini`, `docs/STABILITY.md`, `docs/COMPLIANCE.md`, `docs/EMBEDDING.md`, and `rust.rs` `matches!` equality-guard fix)
 - **Languages (8 + CI YAML):** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`
 - **Rules:** 53 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/dead-guard-or-swallow`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
 - **Local tests:** 145/145 passing, `clippy -D warnings` clean, `fmt` clean
@@ -19,7 +19,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 - **GitHub Releases:** 4 targets (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `windows-x86_64`) + `SHA256SUMS.txt` + Sigstore build provenance attestations
 - **Install scripts:** `scripts/install.sh`, `scripts/install.ps1`
 - **Docker / OCI:** [`Dockerfile`](../Dockerfile) + `.dockerignore` (minimal distroless, non-root)
-- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (update checksums after `v0.19.0` release assets publish)
+- **Homebrew:** [`Formula/testwash.rb`](../Formula/testwash.rb) (update checksums after `v0.20.0` release assets publish)
 - **npm wrapper:** [`wrappers/npm/`](../wrappers/npm/) (ready to publish to npmjs)
 - **PyPI wrapper:** [`wrappers/pypi/`](../wrappers/pypi/) (ready to publish to PyPI)
 - **Pre-commit & GitHub Action:** `.pre-commit-hooks.yaml`, `action.yml`
@@ -35,8 +35,8 @@ Total real merged OSS PRs audited across sessions: **106+** across 21 major repo
 | `v0.14.1` | `google/guava` (5), `junit-team/junit5` (5), `dotnet/aspnetcore` (5), `dotnet/runtime` (4), `tokio-rs/tokio` (5), `django/django` (5) | 28/29 clean; `guava#9061` conservative refactor flag | `django#22462` uses dynamic `django_test_skips` dict (documented limitation); 19 Java/C# PRs pinned in manifest |
 | `v0.15.0` | `rails/rails` (5), `rspec/rspec-core` (5), `laravel/framework` (5), `symfony/symfony` (5) | 19/20 clean; `rspec-core#3114` genuinely caught (*"Relax constraint for Ruby 3.4.0"*) | **0 false positives** on first run of Ruby & PHP analyzers |
 | `v0.16.0` | `rubocop/rubocop` (10), `sebastianbergmann/phpunit` (4), `laravel/framework` (6) | 19/20 clean; `laravel/framework#63076` genuinely caught (`$this->markTestSkipped`) | **0 false positives**; all 20 pinned at the time (80 total in `v0.16.0`) |
-| `v0.19.0` *(main)* | `google/googletest` (5), `abseil/abseil-cpp` (5), `bazelbuild/bazel` (5) | 14/15 clean; `bazel#34066` accurately surfaced intentional deletion of `testSymlinkCreationFailsForDirectory` | **0 false positives** (incl. 254-file `abseil-cpp#2848`); C++ GoogleTest + Bazel `BUILD` checks active |
-| `v0.19.0` *(main)* | `openai/codex` (5), `openai/openai-python` (5), `openai/tiktoken` (5) | 15/15 clean after `rust.rs` fix (`codex#71239` paired nearest-line `assert!(matches!(... if actual == &response))`) | **0 false positives**; all 5 recent `openai-python` PRs were dep bumps; `codex#71239` (44 files) clean |
+| `v0.20.0` | `google/googletest` (5), `abseil/abseil-cpp` (5), `bazelbuild/bazel` (5) | 14/15 clean; `bazel#34066` accurately surfaced intentional deletion of `testSymlinkCreationFailsForDirectory` | **0 false positives** (incl. 254-file `abseil-cpp#2848`); C++ GoogleTest + Bazel `BUILD` checks active |
+| `v0.20.0` | `openai/codex` (5), `openai/openai-python` (5), `openai/tiktoken` (5) | 15/15 clean after `rust.rs` fix (`codex#71239` paired nearest-line `assert!(matches!(... if actual == &response))`) | **0 false positives**; all 5 recent `openai-python` PRs were dep bumps; `codex#71239` (44 files) clean |
 
 **Adversarial suite (`benchmarks/manifest.json`):** 39/39 checked-in patches caught (**105 total manifest entries**: 39 adversarial + 66 real merged OSS PRs across Rust, Python, TS/JS, Go, Java, C#, Ruby, PHP, Dart, CI, runner configs, harnesses, and policy).
 

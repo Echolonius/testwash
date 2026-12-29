@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-28
+
+### Added
+
+- **Trojan Source & invisible Unicode rule (`diff/hidden-unicode`, non-suppressible `error`):** flags bidirectional overrides/isolates (`U+202A`–`U+202E`, `U+2066`–`U+2069`), invisible zero-width/directional marks (`U+200B`–`U+200F`), and mid-file BOMs (`U+FEFF`) in test, policy, test-config, harness, and CI files, rendered with explicit `[U+XXXX]` escapes while keeping normal UTF-8 prose, CJK, and emoji clean (53 total rules).
+- **Enterprise & evaluation CLI controls:**
+  - `--no-evidence`: redacts `evidence` to `"[redacted]"` and `message` to static rule descriptions across all 6 output formats after analysis and receipt hashing.
+  - `--fail-on-truncated`: fails closed (exit `1`, receipt `"verdict": "fail"`) on `diff/line-truncated`, even under `--fail-on error` or `--fail-on never`.
+  - `--policy-base <PATH>`: enforces monotonic policy tightening against an org-controlled base config (exit `2` listing every weakening violation) and records `policy_base_sha256` on receipts.
+  - `--receipt-bind-binary`: optionally attaches `binary_sha256` to receipts while keeping default 15-key receipts byte-identical when omitted.
+- **Native Gemini CLI hook & config scanning:** added `--hook-target gemini` (exit `2` + stderr blocking contract), `.gemini/settings.json` / `GEMINI.md` scanning in `agent/*`, and drop-in `examples/gemini-settings.json`.
+- **C++ / GoogleTest, Bazel `BUILD`, and Codex config coverage:**
+  - Extended `diff/test-file-deleted` and `diff/added-skip` to cover C++ GoogleTest (`*_test.{cc,cpp,cxx}`, `*_unittest.{cc,cpp,cxx}`, `DISABLED_`, `GTEST_SKIP()`).
+  - Extended `ci/workflow-weakened` to cover Bazel `BUILD`/`BUILD.bazel` `tags = ["manual"]` and net deleted `*_test(...)` targets.
+  - Extended opt-in `agent/*` checks to `.codex/config.toml` (`approval_policy = "never"`, `sandbox_mode = "danger-full-access"`) and fixed comma/bracket delimiter parsing for JSON/TOML MCP arrays.
+- **Supply chain, fuzzing & governance docs:** full 40-char SHA/digest pinning, `cargo-deny` in CI, CycloneDX/SPDX SBOMs + SLSA provenance bundle (`multiple.intoto.jsonl`), `cargo-fuzz` + ClusterFuzzLite workflow, expanded `.github/CODEOWNERS`, `docs/STABILITY.md`, `docs/COMPLIANCE.md`, and `docs/EMBEDDING.md`.
+- **Drop-in ecosystem examples & community PRs:** `examples/cloudbuild.yaml`, `examples/PRESUBMIT.py`, `examples/configs/bazel-monorepo.toml`, `examples/configs/rust-workspace.toml` (#114), `examples/codex-hooks.json`, hardened `examples/configs/eval-harness.toml`, `$GITHUB_STEP_SUMMARY` recipe (#110), and expanded regression/boundary tests (#107–#109, #111–#113).
+
+### Fixed
+
+- **Rust `matches!` equality-guard & nearest-line pairing (`src/analyzer/rust.rs`):** pairs removed `assert_eq!`/`assert_ne!` with the nearest added `assert!` instead of popping from EOF, and recognizes non-wildcard, non-self-comparison `assert!(matches!(..., pat if lhs == rhs))` as preserving equality strength (eliminating the `openai/codex#71239` refactor flag).
+- **C++ diff hunk parsing (`src/diff.rs`):** ensured `should_skip_path()` keeps hunk bodies for C++ GoogleTest files and Bazel `BUILD`/`BUILD.bazel` files.
+- **macOS CI queue stability (`.github/workflows/macos.yml`):** scoped triggers to test inputs and prevented push queue evictions while cancelling superseded PR runs.
+- **Earlier analyzer hardening (`b15664d`):** catches emptied `pytest.mark.parametrize` / JS `.each`, `//go:build ignore` in Go tests, `#[cfg(not(test))]` in Rust test scope, and doc-test `ignore` fences.
+
 ## [0.19.0] - 2026-12-28
 
 ### Added
