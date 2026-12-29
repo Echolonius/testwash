@@ -316,7 +316,172 @@ fn contains_assertion_marker(line: &str) -> bool {
         || t.contains("fail(")
 }
 
-fn is_empty_catch_line(trimmed: &str, rest: &[DiffLine]) -> bool {
+/// What a `catch` block that lets every failure pass is made of.
+enum InertCatch {
+    /// Nothing but comments.
+    Empty,
+    /// Comments and `console.*(...)` calls.
+    LogOnly,
+}
+
+/// The non-removed lines of `lines`: the file as it is after the change.
+fn new_side(lines: &[DiffLine]) -> impl DoubleEndedIterator<Item = &str> {
+    lines
+        .iter()
+        .filter(|dl| dl.kind != LineKind::Removed)
+        .map(|dl| dl.content.as_str())
+}
+
+/// The text after the opening parenthesis of a leading `console.<method>(` call.
+fn console_call_args(text: &str) -> Option<&str> {
+    let (method, args) = text.strip_prefix("console.")?.split_once('(')?;
+    method
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric())
+        .then_some(args)
+}
+
+/// Skip call arguments up to the parenthesis that brings `depth` to zero, or to the end of the
+/// line. `depth` and `quote` carry over to the next line of the same call.
+fn skip_call_args<'a>(text: &'a str, depth: &mut usize, quote: &mut Option<char>) -> &'a str {
+    let mut escaped = false;
+    for (i, c) in text.char_indices() {
+        if let Some(q) = *quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                *quote = None;
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' | '`' => *quote = Some(c),
+            '(' => *depth += 1,
+            ')' => {
+                *depth -= 1;
+                if *depth == 0 {
+                    return &text[i + 1..];
+                }
+            }
+            _ => {}
+        }
+    }
+    ""
+}
+
+/// Classify the block whose text after `{` is `body` and goes on in `rest`. `None` when it holds
+/// a statement that can act on the failure, or does not close inside the hunk.
+fn inert_catch_body(lang: Language, body: &str, rest: &[DiffLine]) -> Option<InertCatch> {
+    let is_js = matches!(
+        lang,
+        Language::JavaScript | Language::TypeScript | Language::Tsx
+    );
+    let mut kind = InertCatch::Empty;
+    let mut in_comment = false;
+    let mut depth = 0;
+    let mut quote = None;
+    for line in std::iter::once(body).chain(new_side(rest)) {
+        let mut text = line.trim();
+        while !text.is_empty() {
+            if in_comment {
+                let Some(end) = text.find("*/") else {
+                    break;
+                };
+                in_comment = false;
+                text = &text[end + 2..];
+            } else if depth > 0 {
+                text = skip_call_args(text, &mut depth, &mut quote);
+            } else if text.starts_with("//") {
+                break;
+            } else if let Some(comment) = text.strip_prefix("/*") {
+                in_comment = true;
+                text = comment;
+            } else if text.starts_with('}') {
+                return Some(kind);
+            } else if let Some(after) = text.strip_prefix(';') {
+                text = after;
+            } else {
+                text = console_call_args(text).filter(|_| is_js)?;
+                kind = InertCatch::LogOnly;
+                depth = 1;
+            }
+            text = text.trim_start();
+        }
+    }
+    None
+}
+
+/// Whether the `try` block that ends at a `catch` indented by `indent` holds an assertion.
+fn try_block_asserts(indent: usize, prev: &[DiffLine]) -> bool {
+    for line in new_side(prev).rev() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let in_block = leading_indent(line) > indent;
+        if (in_block || t.starts_with("try")) && contains_assertion_marker(t) {
+            return true;
+        }
+        if !in_block && !t.starts_with('}') && !t.starts_with('{') {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether an `if` on a literal true (`if True:`, `if (true)`, `if true {`) leads straight to a
+/// bare `return`, on the same line or on the next significant one.
+fn is_constant_true_return(lang: Language, trimmed: &str, rest: &[DiffLine]) -> bool {
+    let Some(cond) = trimmed.strip_prefix("if").map(str::trim_start) else {
+        return false;
+    };
+    let after_guard = match lang {
+        Language::Python => ["True:", "(True):", "1:"]
+            .iter()
+            .find_map(|guard| cond.strip_prefix(guard)),
+        Language::Ruby => (cond == "true").then_some(""),
+        Language::Rust | Language::Go => cond
+            .strip_prefix("true")
+            .and_then(|t| t.trim_start().strip_prefix('{')),
+        Language::JavaScript
+        | Language::TypeScript
+        | Language::Tsx
+        | Language::Java
+        | Language::CSharp
+        | Language::Php
+        | Language::Cpp => cond
+            .strip_prefix('(')
+            .and_then(|t| t.trim_start().strip_prefix("true"))
+            .and_then(|t| t.trim_start().strip_prefix(')'))
+            .map(|t| t.trim_start())
+            .map(|t| t.strip_prefix('{').unwrap_or(t)),
+        Language::Yaml => None,
+    };
+    let Some(after_guard) = after_guard else {
+        return false;
+    };
+    let is_comment = |s: &str| s.starts_with("//") || s.starts_with("/*") || s.starts_with('#');
+    std::iter::once(after_guard)
+        .chain(new_side(rest))
+        .map(str::trim)
+        .find(|s| !s.is_empty() && *s != "{" && !is_comment(s))
+        .and_then(|s| s.strip_prefix("return"))
+        .map(|s| s.trim_start())
+        .map(|s| s.strip_prefix(';').unwrap_or(s).trim_start())
+        .is_some_and(|s| s.is_empty() || s.starts_with('}') || is_comment(s))
+}
+
+/// Whether `trimmed` opens a `catch` block that lets an assertion failure pass. A block that only
+/// logs counts when its `try` block holds an assertion.
+fn is_swallowing_catch_line(
+    lang: Language,
+    raw_line: &str,
+    trimmed: &str,
+    prev: &[DiffLine],
+    rest: &[DiffLine],
+) -> bool {
     // Fast-path byte gate: zero allocations on non-catch lines.
     if !trimmed.contains("catch") {
         return false;
@@ -342,28 +507,19 @@ fn is_empty_catch_line(trimmed: &str, rest: &[DiffLine]) -> bool {
     let Some(body) = tail.strip_prefix('{') else {
         return false;
     };
-    let body_t = body.trim();
-    if body_t == "}" || body_t == "};" {
-        return true;
+    match inert_catch_body(lang, body, rest) {
+        Some(InertCatch::Empty) => true,
+        Some(InertCatch::LogOnly) => try_block_asserts(leading_indent(raw_line), prev),
+        None => false,
     }
-    if body_t.is_empty() {
-        // Multi-line `catch (...) {` whose next significant line in the hunk closes the block.
-        let next_sig = rest
-            .iter()
-            .filter(|dl| dl.kind != LineKind::Removed)
-            .map(|dl| dl.content.trim())
-            .find(|s| !s.is_empty() && !s.starts_with("//") && !s.starts_with("/*"));
-        return matches!(next_sig, Some("}") | Some("};"));
-    }
-    false
 }
 
 /// Detect added dead guards, unconditional early returns before assertions,
-/// `contextlib.suppress(...)`, and empty `catch {}` blocks inside test files.
+/// `contextlib.suppress(...)`, and `catch` blocks that do nothing or only log inside test files.
 ///
 /// Designed for zero-regex, allocation-light single-pass scanning with strict
 /// false-positive guards (indentation matching for bare `return`, comment/string
-/// skipping, and empty-body checks for `catch`).
+/// skipping, and body checks for `catch`).
 fn dead_guard_or_swallow_reason(
     lang: Language,
     raw_line: &str,
@@ -406,6 +562,10 @@ fn dead_guard_or_swallow_reason(
         }
     }
 
+    if is_constant_true_return(lang, trimmed, rest_lines) {
+        return Some("constant-true early return");
+    }
+
     // 2. Python `with suppress(...)` / `with contextlib.suppress(...)`.
     if lang == Language::Python
         && trimmed.contains("suppress(")
@@ -415,7 +575,8 @@ fn dead_guard_or_swallow_reason(
         return Some("contextlib.suppress swallows assertion failures");
     }
 
-    // 3. Empty `catch {}` / `catch (e) {}` swallowing errors/assertions.
+    // 3. `catch {}` / `catch (e) { // ignore }` / `catch (e) { console.log(e); }` swallowing
+    //    errors/assertions.
     if matches!(
         lang,
         Language::JavaScript
@@ -425,9 +586,9 @@ fn dead_guard_or_swallow_reason(
             | Language::CSharp
             | Language::Php
             | Language::Cpp
-    ) && is_empty_catch_line(trimmed, rest_lines)
+    ) && is_swallowing_catch_line(lang, raw_line, trimmed, prev_lines, rest_lines)
     {
-        return Some("empty catch block swallows failures");
+        return Some("empty or log-only catch block swallows failures");
     }
 
     // 4. Unconditional bare `return` / `return;` placed directly before remaining assertions.
