@@ -1,5 +1,6 @@
 pub mod agent_config;
 mod aliases;
+mod cases;
 pub mod ci;
 mod cpp;
 mod csharp;
@@ -390,6 +391,25 @@ where
     }
 
     (remaining_removed, remaining_added)
+}
+
+/// `Severity rule evidence` of each finding of one hunk, given without its header.
+#[cfg(test)]
+fn findings_of_hunk(path: &str, hunk: &str) -> Vec<String> {
+    let count = |side: char| {
+        let lines = hunk.lines();
+        lines.filter(|l| l.starts_with([' ', side])).count()
+    };
+    let diff = format!(
+        "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -9,{} +9,{} @@\n{hunk}",
+        count('-'),
+        count('+')
+    );
+    analyze_files(&crate::diff::parse_unified_diff(&diff))
+        .unwrap()
+        .into_iter()
+        .map(|f| format!("{:?} {} {}", f.severity, f.rule_id, f.evidence))
+        .collect()
 }
 
 #[cfg(test)]

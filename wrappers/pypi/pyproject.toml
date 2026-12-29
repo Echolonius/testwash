@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "testwash"
-version = "0.22.0"
+version = "0.23.0"
 description = "Fast, zero-LLM, cross-language test-weakening CI gate (thin wrapper around the checksum-verified release binary)."
 readme = "README.md"
 license = { text = "MIT" }

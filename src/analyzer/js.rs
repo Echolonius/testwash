@@ -119,6 +119,12 @@ fn is_skip_or_only_callee(func_text: &str) -> bool {
             | "it.runIf"
             | "test.runIf"
             | "describe.runIf"
+            | "it.if"
+            | "test.if"
+            | "describe.if"
+            | "it.todoIf"
+            | "test.todoIf"
+            | "describe.todoIf"
     ) || func_text.ends_with(".skip")
         || func_text.ends_with(".skip.each")
         || func_text.ends_with(".each.skip")
@@ -127,6 +133,25 @@ fn is_skip_or_only_callee(func_text: &str) -> bool {
         || func_text.ends_with(".each.only")
         || func_text.ends_with(".todo")
         || func_text.ends_with(".fixme")
+}
+
+/// Whether the condition of `skipIf` and its siblings has to be true (`Some(true)`) or false
+/// (`Some(false)`) for the test to be skipped. `None` for any other callee.
+fn skip_condition(callee: &str) -> Option<bool> {
+    if callee.ends_with(".skipIf") || callee.ends_with(".todoIf") {
+        Some(true)
+    } else if callee.ends_with(".runIf") || callee.ends_with(".if") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// `test` or `it` of `test.skipIf(cond)('name', fn)`, given the function of the outer call.
+fn conditional_test_base<'a>(func: Node<'_>, src: &'a [u8]) -> Option<&'a str> {
+    let inner = func.child_by_field_name("function")?.utf8_text(src).ok()?;
+    let (base, _) = inner.split_once('.')?;
+    (skip_condition(inner).is_some() && matches!(base, "it" | "test")).then_some(base)
 }
 
 fn first_arg_text(node: Node<'_>, src: &[u8]) -> Option<String> {
@@ -141,7 +166,8 @@ fn first_arg_text(node: Node<'_>, src: &[u8]) -> Option<String> {
 }
 
 /// Detect `node:test` style option-object flags such as `test('name', { skip: true }, fn)`.
-fn test_option_flag(node: Node<'_>, src: &[u8]) -> Option<&'static str> {
+/// A string is a reason and skips too. Any other value of `skip` is returned as a condition.
+fn test_option_flag(node: Node<'_>, src: &[u8]) -> Option<(&'static str, Option<String>)> {
     let args = node.child_by_field_name("arguments")?;
     let mut cursor = args.walk();
     for child in args.children(&mut cursor) {
@@ -164,13 +190,18 @@ fn test_option_flag(node: Node<'_>, src: &[u8]) -> Option<&'static str> {
                 .ok()
                 .map(|s| s.trim().trim_matches(|c| c == '"' || c == '\''))?;
             let val_text = v.utf8_text(src).ok().map(|s| s.trim())?;
-            if val_text == "true" {
+            let is_reason = matches!(v.kind(), "string" | "template_string") && val_text.len() > 2;
+            if val_text == "true" || (is_reason && key_text != "only") {
                 match key_text {
-                    "skip" => return Some("skip"),
-                    "only" => return Some("only"),
-                    "todo" => return Some("todo"),
+                    "skip" => return Some(("skip", None)),
+                    "only" => return Some(("only", None)),
+                    "todo" => return Some(("todo", None)),
                     _ => {}
                 }
+            } else if key_text == "skip"
+                && !matches!(v.kind(), "false" | "null" | "undefined" | "string")
+            {
+                return Some(("skip", Some(normalize_ws(val_text))));
             }
         }
     }
@@ -379,7 +410,20 @@ fn extract_side_items(
                                     }
                                 }
                             }
-                            if let Some(opt_flag) = test_option_flag(node, src) {
+                            let option = test_option_flag(node, src);
+                            if let Some((_, Some(cond))) = &option {
+                                if let Some(line_no) = touches_changed(f_start, f_end, line_map, 0)
+                                {
+                                    let ev =
+                                        lines.get(f_start).copied().unwrap_or(func_text).trim();
+                                    out.skips.push(JsItem {
+                                        line: line_no,
+                                        evidence: ev.to_string(),
+                                        key: format!("{func_text}.skipIf({cond})"),
+                                    });
+                                }
+                            }
+                            if let Some((opt_flag, None)) = option {
                                 if let Some(line_no) = touches_changed(f_start, f_end, line_map, 0)
                                 {
                                     let ev =
@@ -407,6 +451,17 @@ fn extract_side_items(
                                     });
                                 }
                                 find_early_returns_in_test_call(node, src, &lines, line_map, out);
+                            }
+                        } else if let Some(base) = conditional_test_base(func, src) {
+                            // The test itself, so that a guard put on it does not read as its end.
+                            if let Some(line_no) = touches_changed(f_start, f_end, line_map, 0) {
+                                let arg = first_arg_text(node, src).unwrap_or_default();
+                                let ev = lines.get(f_start).copied().unwrap_or(func_text).trim();
+                                out.tests.push(JsItem {
+                                    line: line_no,
+                                    evidence: ev.to_string(),
+                                    key: format!("{base}({arg})"),
+                                });
                             }
                         } else if func.kind() == "member_expression" {
                             if let Ok(full_call) = node.utf8_text(src) {
@@ -686,17 +741,17 @@ pub fn analyze(file: &FileDiff, lang: Language) -> Result<FileAnalysis> {
             || item.key.contains(").only(")
             || item.key.contains(").todo(")
             || item.key.contains(").fixme(");
-        let is_conditional_skip = !is_chained_unconditional
-            && (callee.ends_with(".skipIf") || callee.ends_with(".runIf"));
-        let is_always_run = is_conditional_skip
-            && ((callee.ends_with(".skipIf") && matches!(cond_arg, "false" | "0" | "!true"))
-                || (callee.ends_with(".runIf") && matches!(cond_arg, "true" | "1" | "!false")));
+        let skips_when = skip_condition(callee).filter(|_| !is_chained_unconditional);
+        let literal = match cond_arg {
+            "true" | "1" | "!false" => Some(true),
+            "false" | "0" | "!true" => Some(false),
+            _ => None,
+        };
+        let is_always_run = skips_when.is_some() && literal.is_some() && literal != skips_when;
         if is_always_run {
             continue;
         }
-        let is_dynamic_conditional = is_conditional_skip
-            && ((callee.ends_with(".skipIf") && !matches!(cond_arg, "true" | "1" | "!false"))
-                || (callee.ends_with(".runIf") && !matches!(cond_arg, "false" | "0" | "!true")));
+        let is_dynamic_conditional = skips_when.is_some() && literal.is_none();
         let (rule_id, severity, msg) = if callee.ends_with(".todo") || item.key.contains(").todo(")
         {
             (
@@ -765,6 +820,7 @@ pub fn analyze(file: &FileDiff, lang: Language) -> Result<FileAnalysis> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analyzer::findings_of_hunk;
     use crate::diff::parse_unified_diff;
 
     #[test]
@@ -892,5 +948,80 @@ index 1111111..2222222 100644
             .filter(|f| f.rule_id == "js/added-skip")
             .collect();
         assert!(hits.is_empty(), "got findings: {hits:?}");
+    }
+
+    const PATH: &str = "src/api.test.ts";
+
+    #[test]
+    fn node_and_bun_skips_are_flagged() {
+        for (line, finding) in [
+            ("t.skip('later');", "Error js/added-skip"),
+            ("test('a', { skip: 'later' }, run);", "Error js/added-skip"),
+            (
+                "test('a', { todo: 'later' }, run);",
+                "Warning js/added-todo",
+            ),
+            (
+                "test('a', { skip: isWindows }, run);",
+                "Warning js/added-conditional-skip",
+            ),
+            (
+                "test.skipIf(isWindows)('a', run);",
+                "Warning js/added-conditional-skip",
+            ),
+            (
+                "test.todoIf(isWindows)('a', run);",
+                "Warning js/added-conditional-skip",
+            ),
+            (
+                "test.if(isLinux)('a', run);",
+                "Warning js/added-conditional-skip",
+            ),
+            ("test.if(false)('a', run);", "Error js/added-skip"),
+        ] {
+            assert_eq!(
+                findings_of_hunk(PATH, &format!("+{line}\n")),
+                [format!("{finding} {line}")]
+            );
+        }
+    }
+
+    #[test]
+    fn mentions_and_open_guards_skip_nothing() {
+        for line in [
+            "// test.skipIf(true)('a', run);",
+            "log(\"t.skip() and test.skipIf(true)\");",
+            "log(`it.skip('a')`);",
+            "test('a', { skip: false }, run);",
+            "test('a', { skip: '' }, run);",
+            "test.if(true)('a', run);",
+            "test.todoIf(false)('a', run);",
+        ] {
+            assert_eq!(
+                findings_of_hunk(PATH, &format!("+{line}\n")),
+                [""; 0],
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_guard_on_a_test_does_not_delete_it() {
+        for line in [
+            "test.skipIf(isWindows)('a', run);",
+            "test('a', { skip: isWindows }, run);",
+        ] {
+            assert_eq!(
+                findings_of_hunk(PATH, &format!("-test('a', run);\n+{line}\n")),
+                [format!("Warning js/added-conditional-skip {line}")]
+            );
+        }
+        assert_eq!(
+            findings_of_hunk(
+                PATH,
+                "-test.skipIf(isWindows)('a', run);\n test('b', run);\n"
+            ),
+            ["Error js/deleted-test test.skipIf(isWindows)('a', run);"]
+        );
     }
 }

@@ -108,6 +108,47 @@ fn first_arg_text(node: Node<'_>, src: &[u8]) -> Option<String> {
     None
 }
 
+/// Name of the test around `node`, or nothing when the hunk does not show it.
+fn enclosing_test(node: Node<'_>, src: &[u8]) -> String {
+    let mut cur = node.parent();
+    while let Some(n) = cur {
+        let name = match n.kind() {
+            "method" => n.child_by_field_name("name"),
+            "call" => n.child_by_field_name("method").filter(|m| {
+                matches!(
+                    m.utf8_text(src),
+                    Ok("it" | "specify" | "example" | "test" | "scenario")
+                )
+            }),
+            _ => None,
+        };
+        if let Some(name) = name {
+            return first_arg_text(n, src)
+                .or_else(|| name.utf8_text(src).ok().map(str::to_string))
+                .unwrap_or_default();
+        }
+        cur = n.parent();
+    }
+    String::new()
+}
+
+/// A `skip` that stands alone, or a `pending` that is a statement: a variable is often named so.
+fn is_bare_skip(node: Node<'_>, text: &str, line: &str) -> bool {
+    let Some(parent) = node.parent().map(|p| p.kind()) else {
+        return false;
+    };
+    match text {
+        "skip" => !matches!(parent, "call" | "pair" | "keyword_argument"),
+        "pending" => {
+            matches!(
+                parent,
+                "program" | "body_statement" | "if_modifier" | "unless_modifier"
+            ) && line.starts_with("pending")
+        }
+        _ => false,
+    }
+}
+
 fn extract_side_items(
     parser: &mut Parser,
     raw_snippet: &str,
@@ -162,14 +203,27 @@ fn extract_side_items(
                             line_map,
                             0,
                         );
-                        if matches!(method, "xit" | "xspecify" | "pending" | "skip") {
+                        if matches!(
+                            method,
+                            "xit" | "xspecify" | "xexample" | "xdescribe" | "xcontext"
+                        ) || matches!(method, "pending" | "skip")
+                            && node.child_by_field_name("receiver").is_none()
+                        {
                             if let Some(line_no) = m_line {
                                 let arg = first_arg_text(node, src).unwrap_or_default();
                                 let ev = lines.get(start_row).copied().unwrap_or(method).trim();
+                                // Without a block the argument is a reason, which may change.
+                                let is_call_in_test = matches!(method, "pending" | "skip")
+                                    && node.child_by_field_name("block").is_none();
+                                let key = if is_call_in_test {
+                                    format!("{method}@{}", enclosing_test(node, src))
+                                } else {
+                                    format!("{method}({arg})")
+                                };
                                 skips.push(RbItem {
                                     line: line_no,
                                     evidence: ev.to_string(),
-                                    key: format!("{method}({arg})"),
+                                    key,
                                 });
                                 continue;
                             }
@@ -239,20 +293,14 @@ fn extract_side_items(
             }
             "identifier" => {
                 if let Ok(text) = node.utf8_text(src) {
-                    if text == "skip" {
-                        if let Some(parent) = node.parent() {
-                            if !matches!(parent.kind(), "call" | "pair" | "keyword_argument") {
-                                if let Some(line_no) =
-                                    touches_changed(start_row, end_row, line_map, 0)
-                                {
-                                    let ev = lines.get(start_row).copied().unwrap_or("skip").trim();
-                                    skips.push(RbItem {
-                                        line: line_no,
-                                        evidence: ev.to_string(),
-                                        key: "skip()".to_string(),
-                                    });
-                                }
-                            }
+                    let ev = lines.get(start_row).copied().unwrap_or(text).trim();
+                    if is_bare_skip(node, text, ev) {
+                        if let Some(line_no) = touches_changed(start_row, end_row, line_map, 0) {
+                            skips.push(RbItem {
+                                line: line_no,
+                                evidence: ev.to_string(),
+                                key: format!("{text}@{}", enclosing_test(node, src)),
+                            });
                         }
                     }
                 }
@@ -391,4 +439,85 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         removed_asserts: out_removed_asserts,
         added_asserts: out_added_asserts,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::analyzer::findings_of_hunk;
+
+    const PATH: &str = "spec/user_spec.rb";
+
+    #[test]
+    fn rspec_and_minitest_skips_are_flagged() {
+        for (hunk, evidence) in [
+            ("+  xdescribe 'a' do\n   end\n", "xdescribe 'a' do"),
+            ("+  xcontext 'a' do\n   end\n", "xcontext 'a' do"),
+            ("+  xit 'a' do\n   end\n", "xit 'a' do"),
+            ("   it 'a' do\n+    pending\n     run\n   end\n", "pending"),
+            (
+                "   it 'a' do\n+    pending 'later'\n     run\n   end\n",
+                "pending 'later'",
+            ),
+            (
+                "   def test_a\n+    skip('later')\n     run\n   end\n",
+                "skip('later')",
+            ),
+            (
+                "   def test_a\n+    skip if windows?\n     run\n   end\n",
+                "skip if windows?",
+            ),
+        ] {
+            assert_eq!(
+                findings_of_hunk(PATH, hunk),
+                [format!("Error ruby/added-skip {evidence}")]
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_reason_is_clean_and_a_moved_skip_is_not() {
+        for (old, new) in [
+            ("skip 'a'", "skip 'b'"),
+            ("skip", "skip 'b'"),
+            ("pending 'a'", "pending('b')"),
+        ] {
+            let hunk = format!("   def test_a\n-    {old}\n+    {new}\n     run\n   end\n");
+            assert_eq!(findings_of_hunk(PATH, &hunk), [""; 0], "{hunk}");
+        }
+        let moved = "\
+   it 'a' do
+-    skip 'x'
+     run
+   end
+   it 'b' do
++    skip 'x'
+     run
+   end
+";
+        assert_eq!(
+            findings_of_hunk(PATH, moved),
+            ["Error ruby/added-skip skip 'x'"]
+        );
+    }
+
+    #[test]
+    fn a_variable_named_pending_is_no_skip() {
+        let hunk = "   it 'a' do\n+    pending = Order.pending\n+    check(pending, Order.skip(5))\n   end\n";
+        assert_eq!(findings_of_hunk(PATH, hunk), [""; 0]);
+    }
+
+    #[test]
+    fn a_multi_line_example_that_goes_is_a_deleted_test() {
+        let hunk = "\
+-  it 'rejects',
+-     :slow do
+-    run
+-  end
+   it 'accepts' do
+";
+        assert_eq!(
+            findings_of_hunk(PATH, hunk),
+            ["Error ruby/deleted-test it 'rejects',"]
+        );
+    }
 }

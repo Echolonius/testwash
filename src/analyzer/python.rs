@@ -43,10 +43,12 @@ fn is_conditional_skip_decorator(text: &str) -> bool {
             | "mark.skipif"
             | "skipIf"
             | "skipUnless"
+            | "expectedFailure"
     ) || callee.ends_with(".skipif")
         || callee.ends_with(".skipIf")
         || callee.ends_with(".skipUnless")
-        || callee.ends_with(".xfail");
+        || callee.ends_with(".xfail")
+        || callee.ends_with(".expectedFailure");
     if !is_cond_name {
         return false;
     }
@@ -87,11 +89,13 @@ fn is_skip_decorator(text: &str) -> bool {
             | "skip"
             | "skipIf"
             | "skipUnless"
+            | "expectedFailure"
     ) || callee.ends_with(".skip")
         || callee.ends_with(".skipif")
         || callee.ends_with(".skipIf")
         || callee.ends_with(".skipUnless")
         || callee.ends_with(".xfail")
+        || callee.ends_with(".expectedFailure")
 }
 
 fn is_skip_call(callee: &str) -> bool {
@@ -842,6 +846,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analyzer::findings_of_hunk;
     use crate::diff::parse_unified_diff;
 
     #[test]
@@ -928,5 +933,51 @@ index 1111111..2222222 100644
         let files = parse_unified_diff(diff);
         let res = analyze(&files[0]).unwrap();
         assert!(res.findings.is_empty(), "got findings: {:?}", res.findings);
+    }
+
+    #[test]
+    fn unittest_skips_and_weakened_subtests_are_flagged() {
+        let path = "tests/test_calc.py";
+        for (decorator, finding) in [
+            ("@unittest.skip(\"later\")", "Error python/added-skip"),
+            (
+                "@unittest.skipIf(True, \"later\")",
+                "Error python/added-skip",
+            ),
+            (
+                "@unittest.skipUnless(False, \"later\")",
+                "Error python/added-skip",
+            ),
+            (
+                "@unittest.skipIf(WINDOWS, \"posix\")",
+                "Warning python/added-conditional-skip",
+            ),
+            (
+                "@skipUnless(HAS_GPU, \"gpu\")",
+                "Warning python/added-conditional-skip",
+            ),
+            (
+                "@unittest.expectedFailure",
+                "Warning python/added-conditional-skip",
+            ),
+            ("@expectedFailure", "Warning python/added-conditional-skip"),
+        ] {
+            let hunk = format!("+    {decorator}\n     def test_adds(self):\n         pass\n");
+            assert_eq!(
+                findings_of_hunk(path, &hunk),
+                [format!("{finding} {decorator}")]
+            );
+        }
+        let subtest = "\
+     def test_adds(self):
+         for n in (1, 2):
+             with self.subTest(n=n):
+-                assert add(n, 0) == n
++                assert add(n, 0)
+";
+        assert_eq!(
+            findings_of_hunk(path, subtest),
+            ["Error python/assertion-weakened - assert add(n, 0) == n  + assert add(n, 0)"]
+        );
     }
 }

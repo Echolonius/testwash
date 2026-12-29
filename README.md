@@ -207,7 +207,7 @@ Start at the depth your repo wants — from a single line inside an **existing**
   with:
     fetch-depth: 0
 
-- uses: Echolonius/testwash@v0.22.0
+- uses: Echolonius/testwash@v0.23.0
   with:
     format: sarif
     sarif-file: testwash.sarif
@@ -261,14 +261,14 @@ With the default `--fail-on warning`, `testwash` exits `1` on errors or warnings
 ```yaml
 repos:
   - repo: https://github.com/Echolonius/testwash
-    rev: v0.22.0
+    rev: v0.23.0
     hooks:
       - id: testwash
 ```
 
 **PR comment (Markdown):**
 ```yaml
-- uses: Echolonius/testwash@v0.22.0
+- uses: Echolonius/testwash@v0.23.0
   id: tw
   continue-on-error: true
   with:
@@ -303,38 +303,38 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 
 | Rule ID | Severity | What it catches |
 | --- | --- | --- |
-| `rust/deleted-test` | error | Deleted `#[test]`, `#[tokio::test]`, `#[*::test]`, `#[rstest]` |
+| `rust/deleted-test` | error | Deleted `#[test]`, `#[tokio::test]`, `#[*::test]`, `#[rstest]`, or a `#[case]` / `#[test_case]` of a test that stays |
 | `rust/added-ignore` | error | Newly added bare `#[ignore]` or `#[cfg(false)]` |
 | `rust/added-ignore-with-reason` | warning | Newly added `#[ignore = "..."]` with a documented reason |
 | `rust/added-allow` | warning | Newly added `#[allow(...)]` |
 | `rust/assertion-weakened` | error | `assert_eq!`/`assert_ne!` weakened to `assert!` or removed |
 | `python/deleted-test` | error | Deleted `def test_*` function |
 | `python/added-skip` | error | Newly added unconditional `@pytest.mark.skip` / `@unittest.skip` / `pytest.skip` |
-| `python/added-conditional-skip` | warning | Newly added conditional `@pytest.mark.skipif` / `xfail` / `skipIf` / `skipUnless` |
+| `python/added-conditional-skip` | warning | Newly added conditional `@pytest.mark.skipif` / `xfail` / `skipIf` / `skipUnless` / `expectedFailure` |
 | `python/added-suppression` | warning | Newly added `# noqa` / `# type: ignore` comment |
 | `python/assertion-weakened` | error | `assert a == b` weakened (e.g. `assert a`, `assert True`) or removed |
 | `python/broad-except` | warning | Broad `except:` / `except Exception:` swallowing errors in test code |
 | `python/tolerance-loosened` | error | Numeric tolerance (`rel=`/`abs=` in `pytest.approx`) loosened to a larger value |
 | `js/deleted-test` | error | Deleted `it(...)` / `test(...)` call |
-| `js/added-skip` | error | Newly added `.skip(` / `.only(` / `xtest(` / `xit(` / `xdescribe(` / `{ skip: true }` / early `return;` / `.skipIf(true)` / `.runIf(false)` |
-| `js/added-conditional-skip` | warning | Newly added conditional `.skipIf(cond)` / `.runIf(cond)` guard with a dynamic condition |
+| `js/added-skip` | error | Newly added `.skip(` / `.only(` / `xtest(` / `xit(` / `xdescribe(` / `{ skip: true }` / `{ skip: 'reason' }` / early `return;` / `.skipIf(true)` / `.runIf(false)` |
+| `js/added-conditional-skip` | warning | Newly added conditional `.skipIf(cond)` / `.runIf(cond)` / `.if(cond)` / `.todoIf(cond)` / `{ skip: cond }` guard with a dynamic condition |
 | `js/added-todo` | warning | Newly added `.todo(` placeholder test |
 | `js/added-suppression` | warning | Newly added `eslint-disable` / `@ts-ignore` / `@ts-expect-error` comment |
 | `js/assertion-weakened` | error | `expect().toBe`/`.toEqual`/`.toStrictEqual` weakened to `.toBeDefined`/`.toBeTruthy` or removed |
 | `go/deleted-test` | error | Deleted Go test function (`func Test*`, `Benchmark*`, `Fuzz*`) |
 | `go/added-skip` | error | Newly added `t.Skip` / `t.Skipf` / `t.SkipNow` / `b.Skip` |
 | `go/assertion-weakened` | error | Removed `t.Fatal` / `t.Error` / `require.*` / `assert.*` in `*_test.go` |
-| `java/deleted-test` | error | Deleted Java JUnit test method (`@Test` / `@ParameterizedTest` / `@RepeatedTest` / `@TestFactory` / `@TestTemplate`) |
-| `java/added-skip` | error | Newly added Java JUnit skip annotation (`@Disabled` / `@Ignore`) |
+| `java/deleted-test` | error | Deleted Java JUnit test method (`@Test` / `@ParameterizedTest` / `@RepeatedTest` / `@TestFactory` / `@TestTemplate`), or cases removed from a method that stays (`@ValueSource`, `@CsvSource`, `@EmptySource`) |
+| `java/added-skip` | error | Newly added Java JUnit skip annotation (`@Disabled` / `@Ignore`), or as a warning a condition (`@DisabledOnOs`, `@EnabledIfSystemProperty`, …) |
 | `java/assertion-weakened` | error | Removed or weakened Java JUnit assertion (`assertEquals` / `assertNotEquals` / `assertThat` / etc.), or AssertJ `.isEqualTo` weakened to `.isNotNull` / `.isPresent` |
-| `csharp/deleted-test` | error | Deleted C# test method (`[Fact]` / `[Theory]` / `[Test]` / `[TestCase]` / `[TestMethod]`) |
+| `csharp/deleted-test` | error | Deleted C# test method (`[Fact]` / `[Theory]` / `[Test]` / `[TestCase]` / `[TestMethod]`), or cases removed from a method that stays (`[InlineData]`, `[TestCase]`, `[DataRow]`) |
 | `csharp/added-skip` | error | Newly added C# test skip (`Skip = ...` / `[Ignore]` / `Assert.Ignore`) |
 | `csharp/assertion-weakened` | error | Removed or weakened C# test assertion (`Assert.Equal` / `Assert.NotEqual` / `Assert.AreEqual` / etc.), or FluentAssertions `.Should().Be` weakened to `.NotBeNull` / `.BeOfType` |
 | `ruby/deleted-test` | error | Deleted Ruby Minitest/RSpec test (`def test_*` / `it` / `specify`) |
-| `ruby/added-skip` | error | Newly added Ruby test skip (`skip` / `xit` / `xspecify` / `pending`) |
+| `ruby/added-skip` | error | Newly added Ruby test skip (`skip` / `xit` / `xspecify` / `xdescribe` / `xcontext` / `pending`) |
 | `ruby/assertion-weakened` | error | Removed or weakened Ruby test assertion (`assert_equal` / `assert` / `expect().to`) |
 | `php/deleted-test` | error | Deleted PHP PHPUnit test method (`function test*` / `#[Test]`) |
-| `php/added-skip` | error | Newly added PHP test skip (`markTestSkipped` / `markTestIncomplete`) |
+| `php/added-skip` | error | Newly added PHP test skip (`markTestSkipped` / `markTestIncomplete`, Pest `->skip()` / `->only()` / `->todo()`), or as a warning a condition (`->skip($cond)`, `->skipOnWindows()`, `#[RequiresPhp]`) |
 | `php/assertion-weakened` | error | Removed or weakened PHP PHPUnit assertion (`$this->assert*` / `Assert::assert*`) |
 | `ci/workflow-weakened` | warning | Added `continue-on-error: true`, `allow_failure: true` / `when: never` (GitLab CI), `soft_fail: true` (Buildkite), `strategy: ignore` (Bitbucket), `failure: ignore` (Drone, Woodpecker), `allow_failures` (Travis CI), `\|\| true`, Maven `-DskipTests`, tests skipped in `pom.xml`, a Gradle script or a `Makefile` test target, a deleted Bazel test target or suite macro, or weakened `package.json` / `vitest` / `jest` / `pytest` / `nextest` config |
 | `deep/tautology-assert` | error *(strict)* | Trivial tautology (`assert True`, `assert 1 == 1`, `assert_eq!(x, x)`, `assert.equal(1, 1)`, `expect(true).toBe(true)`, `assertThat(true).isTrue()`, `true.Should().BeTrue()`) |

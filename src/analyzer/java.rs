@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use tree_sitter::{Node, Parser};
 
+use crate::analyzer::cases::{Case, CaseKind, Cases};
 use crate::analyzer::fluent::{FluentChain, FluentChecks};
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, is_self_comparison, is_test_path, normalize_ws,
@@ -24,6 +25,8 @@ struct JavaAssert {
     evidence: String,
     norm: String,
 }
+
+const DUMMY_METHOD: &str = "__tw_dummy__";
 
 fn new_parser() -> Result<Parser> {
     let mut parser = Parser::new();
@@ -84,8 +87,69 @@ fn enclosing_method_name(node: Node<'_>, src: &[u8]) -> Option<String> {
     None
 }
 
+/// `@DisabledOnOs`, `@EnabledIfSystemProperty` and the other conditions of JUnit 5.
+fn is_conditional_skip_annotation(name: &str) -> bool {
+    let simple = annotation_simple_name(name);
+    simple
+        .strip_prefix("Disabled")
+        .or_else(|| simple.strip_prefix("Enabled"))
+        .is_some_and(|rest| {
+            ["On", "If", "For", "In"]
+                .iter()
+                .any(|p| rest.starts_with(p))
+        })
+}
+
 fn is_skip_annotation(name: &str) -> bool {
     matches!(annotation_simple_name(name), "Disabled" | "Ignore")
+        || is_conditional_skip_annotation(name)
+}
+
+/// Cases of an annotation, each as `(first row, last row, text)`.
+type CaseRows = Vec<(usize, usize, String)>;
+
+/// Kind of a data annotation, and its cases.
+fn annotation_cases(node: Node<'_>, norm: &str, src: &[u8]) -> Option<(CaseKind, CaseRows)> {
+    let rows = |n: Node<'_>| (n.start_position().row, n.end_position().row);
+    let (first, last) = rows(node);
+    let whole = |kind| Some((kind, vec![(first, last, norm.to_string())]));
+    match annotation_simple_name(norm) {
+        "Test" => whole(CaseKind::PlainTest),
+        "NullSource" | "EmptySource" => whole(CaseKind::Case),
+        "NullAndEmptySource" => Some((
+            CaseKind::Case,
+            ["@NullSource", "@EmptySource"]
+                .map(|text| (first, last, text.to_string()))
+                .to_vec(),
+        )),
+        "ValueSource" | "CsvSource" if !norm.contains("textBlock") => {
+            let args = node.child_by_field_name("arguments")?;
+            let mut cursor = args.walk();
+            let list = args.named_children(&mut cursor).find_map(|arg| {
+                let key = arg.child_by_field_name("key");
+                if key.is_some_and(|k| k.utf8_text(src) == Ok("nullValues")) {
+                    return None;
+                }
+                let value = arg.child_by_field_name("value").unwrap_or(arg);
+                (value.kind() == "element_value_array_initializer").then_some(value)
+            });
+            let Some(list) = list else {
+                return whole(CaseKind::Case);
+            };
+            let mut cursor = list.walk();
+            let cases = list
+                .named_children(&mut cursor)
+                .filter(|c| !c.kind().ends_with("comment"))
+                .filter_map(|c| {
+                    let (first, last) = rows(c);
+                    Some((first, last, normalize_ws(c.utf8_text(src).ok()?)))
+                })
+                .collect();
+            Some((CaseKind::Case, cases))
+        }
+        name if name.ends_with("Source") => whole(CaseKind::Source),
+        _ => None,
+    }
 }
 
 fn is_assertion_call(callee: &str) -> bool {
@@ -229,14 +293,20 @@ fn java_assert_expected_actual(node_norm: &str) -> Option<(&str, &str)> {
     Some((expected, actual))
 }
 
+#[derive(Default)]
+struct JavaSideItems {
+    tests: Vec<JavaItem>,
+    skips: Vec<JavaItem>,
+    asserts: Vec<JavaAssert>,
+    chains: Vec<FluentChain>,
+    cases: Cases,
+}
+
 fn extract_side_items(
     parser: &mut Parser,
     raw_snippet: &str,
     line_map: &[(usize, bool)],
-    tests: &mut Vec<JavaItem>,
-    skips: &mut Vec<JavaItem>,
-    asserts: &mut Vec<JavaAssert>,
-    chains: &mut Vec<FluentChain>,
+    out: &mut JavaSideItems,
 ) {
     if raw_snippet.trim().is_empty() {
         return;
@@ -252,6 +322,17 @@ fn extract_side_items(
             || t.starts_with("void ")
             || t.starts_with("class ")
     });
+    // A hunk may end between the annotations of a method: give them one to stand on.
+    let ends_with_annotation = raw_snippet
+        .lines()
+        .rfind(|l| !l.trim().is_empty())
+        .is_some_and(|l| l.trim_start().starts_with('@'));
+    let padded = format!("{raw_snippet}\nvoid {DUMMY_METHOD}() {{}}\n");
+    let raw_snippet = if ends_with_annotation {
+        padded.as_str()
+    } else {
+        raw_snippet
+    };
     let (snippet, row_offset) = if has_member {
         let has_class = raw_snippet
             .lines()
@@ -282,7 +363,28 @@ fn extract_side_items(
             | "block_comment" => continue,
             "method_declaration" => {
                 let anns = node_annotations(node, src);
-                let has_test = anns.iter().any(|(_, text)| is_test_annotation(text));
+                let method = node
+                    .child_by_field_name("name")
+                    .and_then(|n| n.utf8_text(src).ok())
+                    .unwrap_or_default();
+                out.cases.methods.insert(method.to_string());
+                for (ann_node, ann_text) in &anns {
+                    let Some((kind, rows)) = annotation_cases(*ann_node, ann_text, src) else {
+                        continue;
+                    };
+                    for (first, last, text) in rows {
+                        if let Some(line) = touches_changed(first, last, line_map, row_offset) {
+                            out.cases.changed.push(Case {
+                                kind,
+                                method: method.to_string(),
+                                text,
+                                line,
+                            });
+                        }
+                    }
+                }
+                let has_test =
+                    method != DUMMY_METHOD && anns.iter().any(|(_, text)| is_test_annotation(text));
                 if has_test {
                     if let Some(name_node) = node.child_by_field_name("name") {
                         if let Ok(name) = name_node.utf8_text(src) {
@@ -318,7 +420,7 @@ fn extract_side_items(
                                     None
                                 }
                             }) {
-                                tests.push(JavaItem {
+                                out.tests.push(JavaItem {
                                     line: line_no,
                                     evidence: format!("@Test void {name}(...)"),
                                     key: name.to_string(),
@@ -341,7 +443,7 @@ fn extract_side_items(
                             } else {
                                 format!("{simple}::{}", extract_annotation_arg(&norm))
                             };
-                            skips.push(JavaItem {
+                            out.skips.push(JavaItem {
                                 line: line_no,
                                 evidence: norm.clone(),
                                 key,
@@ -353,7 +455,7 @@ fn extract_side_items(
             }
             "method_invocation" => {
                 let changed_line = touches_changed(start_row, end_row, line_map, row_offset);
-                chains.extend(fluent_chain(node, src, changed_line));
+                out.chains.extend(fluent_chain(node, src, changed_line));
                 let name_node = node.child_by_field_name("name");
                 let obj_node = node.child_by_field_name("object");
                 if let Some(name_node) = name_node {
@@ -373,7 +475,7 @@ fn extract_side_items(
                             {
                                 let text = node.utf8_text(src).unwrap_or(&callee);
                                 let norm = normalize_ws(text);
-                                asserts.push(JavaAssert {
+                                out.asserts.push(JavaAssert {
                                     callee,
                                     short_name: method.to_string(),
                                     line: line_no,
@@ -401,40 +503,18 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let in_test_file = is_java_test_file(&path);
 
     let mut findings = Vec::new();
-    let mut rem_tests = Vec::new();
-    let mut add_tests = Vec::new();
-    let mut rem_skips = Vec::new();
-    let mut add_skips = Vec::new();
-    let mut rem_asserts = Vec::new();
-    let mut add_asserts = Vec::new();
-    let mut rem_chains = Vec::new();
-    let mut add_chains = Vec::new();
+    let mut rem = JavaSideItems::default();
+    let mut add = JavaSideItems::default();
 
     for hunk in &file.hunks {
         let (old_src, old_map) = build_hunk_side(&hunk.lines, LineKind::Removed, false);
         let (new_src, new_map) = build_hunk_side(&hunk.lines, LineKind::Added, false);
 
-        extract_side_items(
-            &mut parser,
-            &old_src,
-            &old_map,
-            &mut rem_tests,
-            &mut rem_skips,
-            &mut rem_asserts,
-            &mut rem_chains,
-        );
-        extract_side_items(
-            &mut parser,
-            &new_src,
-            &new_map,
-            &mut add_tests,
-            &mut add_skips,
-            &mut add_asserts,
-            &mut add_chains,
-        );
+        extract_side_items(&mut parser, &old_src, &old_map, &mut rem);
+        extract_side_items(&mut parser, &new_src, &new_map, &mut add);
     }
 
-    let (del_tests, add_tests_left) = cancel_unchanged(rem_tests, add_tests, |i| i.key.clone());
+    let (del_tests, add_tests_left) = cancel_unchanged(rem.tests, add.tests, |i| i.key.clone());
     let out_removed_tests = del_tests
         .into_iter()
         .map(|item| {
@@ -453,11 +533,31 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         .collect();
     let out_added_tests = add_tests_left.into_iter().map(|i| i.key).collect();
 
-    let (_, new_skips) = cancel_unchanged(rem_skips, add_skips, |i| i.key.clone());
+    for (case, count) in rem.cases.lost(add.cases) {
+        findings.push(Finding {
+            rule_id: "java/deleted-test".to_string(),
+            severity: Severity::Error,
+            language: Language::Java,
+            file: path.clone(),
+            line: case.line,
+            message: format!(
+                "Java test method `{}` lost {count} of its cases",
+                case.method
+            ),
+            evidence: case.text,
+        });
+    }
+
+    let (_, new_skips) = cancel_unchanged(rem.skips, add.skips, |i| i.key.clone());
     for item in new_skips {
+        let severity = if is_conditional_skip_annotation(&item.evidence) {
+            Severity::Warning
+        } else {
+            Severity::Error
+        };
         findings.push(Finding {
             rule_id: "java/added-skip".to_string(),
-            severity: Severity::Error,
+            severity,
             language: Language::Java,
             file: path.clone(),
             line: item.line,
@@ -466,7 +566,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         });
     }
 
-    let (rem_a_left, add_a_left) = cancel_unchanged(rem_asserts, add_asserts, |a| a.norm.clone());
+    let (rem_a_left, add_a_left) = cancel_unchanged(rem.asserts, add.asserts, |a| a.norm.clone());
     let mut added_equal_parts: Vec<(String, String, String)> = add_a_left
         .iter()
         .filter_map(|a| {
@@ -490,8 +590,8 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             .map(|(_, _, actual)| actual.clone())
             .collect();
         findings.extend(FLUENT_CHECKS.weakened(
-            rem_chains,
-            add_chains,
+            rem.chains,
+            add.chains,
             &added_equals,
             "java/assertion-weakened",
             Language::Java,
@@ -531,4 +631,81 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         removed_asserts: out_removed_asserts,
         added_asserts: out_added_asserts,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::analyzer::findings_of_hunk;
+
+    const PATH: &str = "src/test/java/com/example/CalcTest.java";
+
+    #[test]
+    fn conditions_are_warnings_and_disabled_is_an_error() {
+        for (annotation, severity) in [
+            ("@DisabledOnOs(OS.WINDOWS)", "Warning"),
+            (
+                "@EnabledIfSystemProperty(named = \"ci\", matches = \"true\")",
+                "Warning",
+            ),
+            ("@EnabledForJreRange(min = JRE.JAVA_21)", "Warning"),
+            ("@Disabled", "Error"),
+        ] {
+            let hunk = format!("+    {annotation}\n     @Test\n     void adds() {{\n");
+            assert_eq!(
+                findings_of_hunk(PATH, &hunk),
+                [format!("{severity} java/added-skip {annotation}")]
+            );
+        }
+        let hunk = "\
+-    @DisabledOnOs(OS.WINDOWS)
++    @DisabledOnOs({OS.WINDOWS, OS.MAC})
+     @Test
+     void adds() {
+";
+        assert_eq!(findings_of_hunk(PATH, hunk), [""; 0]);
+    }
+
+    #[test]
+    fn a_method_that_stays_with_fewer_cases_is_flagged() {
+        for (old, new, lost) in [
+            (
+                "@ValueSource(ints = {1, 2, 3})",
+                "@ValueSource(ints = {1, 3})",
+                "2",
+            ),
+            (
+                "@CsvSource(value = {\"a,1\", \"b,2\"}, nullValues = {\"NA\"})",
+                "@CsvSource(value = {\"a,1\"}, nullValues = {\"NA\"})",
+                "\"b,2\"",
+            ),
+            ("@NullAndEmptySource", "@NullSource", "@EmptySource"),
+        ] {
+            let hunk = format!(
+                "     @ParameterizedTest\n-    {old}\n+    {new}\n     void parses(String s) {{\n"
+            );
+            assert_eq!(
+                findings_of_hunk(PATH, &hunk),
+                [format!("Error java/deleted-test {lost}")]
+            );
+        }
+        let hunk = "     @ParameterizedTest\n-    @EmptySource\n     @ValueSource(strings = {\"a\"})\n     void parses(String s) {\n";
+        assert_eq!(
+            findings_of_hunk(PATH, hunk),
+            ["Error java/deleted-test @EmptySource"]
+        );
+    }
+
+    #[test]
+    fn edited_and_moved_cases_are_clean() {
+        for (old, new) in [
+            ("@ValueSource(ints = {1, 2})", "@ValueSource(ints = {1, 3})"),
+            ("@ValueSource(ints = {1, 2})", "@MethodSource(\"numbers\")"),
+            ("@NullAndEmptySource", "@EmptySource\n+    @NullSource"),
+        ] {
+            let hunk = format!(
+                "     @ParameterizedTest\n-    {old}\n+    {new}\n     void parses(String s) {{\n"
+            );
+            assert_eq!(findings_of_hunk(PATH, &hunk), [""; 0], "{hunk}");
+        }
+    }
 }

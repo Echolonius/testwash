@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use tree_sitter::{Node, Parser};
 
+use crate::analyzer::cases::{Case, CaseKind, Cases};
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, file_contains_any, is_self_comparison, is_test_path,
     normalize_ws, touches_changed, FileAnalysis,
@@ -88,10 +89,40 @@ fn classify_attribute(attr_node: Node<'_>, src: &[u8]) -> Option<AttrKind> {
     None
 }
 
+/// Kind of a changed attribute that holds a case of `rstest` or `test_case`, and its function.
+fn attribute_case(node: Node<'_>, src: &[u8], line: usize) -> Option<Case> {
+    let attr = node.named_child(0).filter(|a| a.kind() == "attribute")?;
+    let name = attr.child(0)?.utf8_text(src).ok()?;
+    let kind = if matches!(name, "case" | "test_case" | "test_case::test_case")
+        || name.starts_with("case::")
+    {
+        CaseKind::Case
+    } else if name == "test" || name.ends_with("::test") {
+        CaseKind::PlainTest
+    } else {
+        return None;
+    };
+    let mut item = node.next_named_sibling()?;
+    while item.kind() == "attribute_item" || item.kind().ends_with("comment") {
+        item = item.next_named_sibling()?;
+    }
+    if item.kind() != "function_item" {
+        return None;
+    }
+    let method = item.child_by_field_name("name")?.utf8_text(src).ok()?;
+    Some(Case {
+        kind,
+        method: method.to_string(),
+        text: normalize_ws(node.utf8_text(src).ok()?),
+        line,
+    })
+}
+
 fn extract_attrs_from_side(
     parser: &mut Parser,
     raw_snippet: &str,
     line_map: &[(usize, bool)],
+    cases: &mut Cases,
 ) -> Vec<RustAttr> {
     if raw_snippet.trim().is_empty() || !raw_snippet.contains('#') {
         return Vec::new();
@@ -121,19 +152,34 @@ fn extract_attrs_from_side(
                 line_map,
                 0,
             ) {
+                cases
+                    .changed
+                    .extend(attribute_case(node, snippet.as_bytes(), line_no));
                 if let Ok(text) = node.utf8_text(snippet.as_bytes()) {
                     if let Some(attr_kind) = classify_attribute(node, snippet.as_bytes()) {
                         let norm = normalize_ws(text);
+                        // `#[test]` that becomes `#[tokio::test]`, or gets arguments, still runs.
+                        let key = if attr_kind == AttrKind::Test && !norm.contains("cfg") {
+                            "#[test]".to_string()
+                        } else {
+                            norm.clone()
+                        };
                         out.push(RustAttr {
                             kind: attr_kind,
                             line: line_no,
-                            evidence: norm.clone(),
-                            key: norm,
+                            evidence: norm,
+                            key,
                         });
                     }
                 }
             }
             continue;
+        }
+        if kind == "function_item" {
+            let name = node.child_by_field_name("name");
+            if let Some(Ok(name)) = name.map(|n| n.utf8_text(snippet.as_bytes())) {
+                cases.methods.insert(name.to_string());
+            }
         }
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
@@ -323,6 +369,8 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let mut all_add_asserts = Vec::new();
     let mut rem_fences = Vec::new();
     let mut add_fences = Vec::new();
+    let mut rem_cases = Cases::default();
+    let mut add_cases = Cases::default();
 
     for hunk in &file.hunks {
         let (old_src, old_map) = build_hunk_side(&hunk.lines, LineKind::Removed, false);
@@ -352,14 +400,14 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             }
         }
 
-        for attr in extract_attrs_from_side(&mut parser, &old_src, &old_map) {
+        for attr in extract_attrs_from_side(&mut parser, &old_src, &old_map, &mut rem_cases) {
             match attr.kind {
                 AttrKind::Test => removed_tests.push(attr),
                 AttrKind::Ignore => removed_ignores.push(attr),
                 AttrKind::Allow => removed_allows.push(attr),
             }
         }
-        for attr in extract_attrs_from_side(&mut parser, &new_src, &new_map) {
+        for attr in extract_attrs_from_side(&mut parser, &new_src, &new_map, &mut add_cases) {
             match attr.kind {
                 AttrKind::Test => added_tests.push(attr),
                 AttrKind::Ignore => added_ignores.push(attr),
@@ -477,6 +525,18 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 
     let out_added_tests = add_tests_left.into_iter().map(|a| a.key).collect();
 
+    for (case, count) in rem_cases.lost(add_cases) {
+        findings.push(Finding {
+            rule_id: "rust/deleted-test".to_string(),
+            severity: Severity::Error,
+            language: Language::Rust,
+            file: path.clone(),
+            line: case.line,
+            message: format!("Test function `{}` lost {count} of its cases", case.method),
+            evidence: case.text,
+        });
+    }
+
     let (_, new_ignores) = cancel_unchanged(removed_ignores, added_ignores, |a| a.key.clone());
     for attr in new_ignores {
         if attr.evidence.replace(' ', "") == "#[cfg(not(test))]" && !in_test_scope {
@@ -572,6 +632,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analyzer::findings_of_hunk;
     use crate::diff::parse_unified_diff;
 
     #[test]
@@ -740,6 +801,51 @@ index 1111111..2222222 100644
             2,
             "wildcard and self-comparison matches! must still be flagged: {:?}",
             res.findings
+        );
+    }
+
+    #[test]
+    fn async_and_parameterized_tests_are_tracked() {
+        let path = "tests/server.rs";
+        for attr in [
+            "#[tokio::test]",
+            "#[tokio::test(flavor = \"multi_thread\")]",
+            "#[async_std::test]",
+            "#[rstest]",
+        ] {
+            let deleted = format!("-{attr}\n-async fn answers() {{}}\n fn helper() {{}}\n");
+            assert_eq!(
+                findings_of_hunk(path, &deleted),
+                [format!("Error rust/deleted-test {attr}")]
+            );
+            let ignored = format!(" {attr}\n+#[ignore]\n async fn answers() {{}}\n");
+            assert_eq!(
+                findings_of_hunk(path, &ignored),
+                ["Error rust/added-ignore #[ignore]"]
+            );
+            let made_async =
+                format!("-#[test]\n-fn answers() {{}}\n+{attr}\n+async fn answers() {{}}\n");
+            assert_eq!(findings_of_hunk(path, &made_async), [""; 0], "{attr}");
+        }
+    }
+
+    #[test]
+    fn a_function_that_stays_with_fewer_cases_is_flagged() {
+        let path = "tests/parse.rs";
+        for attr in ["case", "case::named", "test_case"] {
+            let hunk = format!(" #[{attr}(1)]\n-#[{attr}(2)]\n fn parses(#[case] x: u8) {{}}\n");
+            assert_eq!(
+                findings_of_hunk(path, &hunk),
+                [format!("Error rust/deleted-test #[{attr}(2)]")]
+            );
+        }
+        let edited = "-#[case(1)]\n+#[case(3)]\n #[case(2)]\n fn parses(#[case] x: u8) {}\n";
+        assert_eq!(findings_of_hunk(path, edited), [""; 0]);
+        let deleted =
+            "-#[rstest]\n-#[case(1)]\n-fn parses(#[case] x: u8) {}\n #[test]\n fn other() {}\n";
+        assert_eq!(
+            findings_of_hunk(path, deleted),
+            ["Error rust/deleted-test #[rstest]"]
         );
     }
 }
