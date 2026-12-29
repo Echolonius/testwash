@@ -572,6 +572,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analyzer::findings_of_hunk;
     use crate::diff::parse_unified_diff;
 
     #[test]
@@ -740,6 +741,51 @@ index 1111111..2222222 100644
             2,
             "wildcard and self-comparison matches! must still be flagged: {:?}",
             res.findings
+        );
+    }
+
+    #[test]
+    fn async_and_parameterized_tests_are_tracked() {
+        let path = "tests/server.rs";
+        for attr in [
+            "#[tokio::test]",
+            "#[tokio::test(flavor = \"multi_thread\")]",
+            "#[async_std::test]",
+            "#[rstest]",
+        ] {
+            let deleted = format!("-{attr}\n-async fn answers() {{}}\n fn helper() {{}}\n");
+            assert_eq!(
+                findings_of_hunk(path, &deleted),
+                [format!("Error rust/deleted-test {attr}")]
+            );
+            let ignored = format!(" {attr}\n+#[ignore]\n async fn answers() {{}}\n");
+            assert_eq!(
+                findings_of_hunk(path, &ignored),
+                ["Error rust/added-ignore #[ignore]"]
+            );
+            let made_async =
+                format!("-#[test]\n-fn answers() {{}}\n+{attr}\n+async fn answers() {{}}\n");
+            assert_eq!(findings_of_hunk(path, &made_async), [""; 0], "{attr}");
+        }
+    }
+
+    #[test]
+    fn a_function_that_stays_with_fewer_cases_is_flagged() {
+        let path = "tests/parse.rs";
+        for attr in ["case", "case::named", "test_case"] {
+            let hunk = format!(" #[{attr}(1)]\n-#[{attr}(2)]\n fn parses(#[case] x: u8) {{}}\n");
+            assert_eq!(
+                findings_of_hunk(path, &hunk),
+                [format!("Error rust/deleted-test #[{attr}(2)]")]
+            );
+        }
+        let edited = "-#[case(1)]\n+#[case(3)]\n #[case(2)]\n fn parses(#[case] x: u8) {}\n";
+        assert_eq!(findings_of_hunk(path, edited), [""; 0]);
+        let deleted =
+            "-#[rstest]\n-#[case(1)]\n-fn parses(#[case] x: u8) {}\n #[test]\n fn other() {}\n";
+        assert_eq!(
+            findings_of_hunk(path, deleted),
+            ["Error rust/deleted-test #[rstest]"]
         );
     }
 }

@@ -522,3 +522,80 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         added_asserts: out_added_asserts,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::analyzer::findings_of_hunk;
+
+    const PATH: &str = "src/test/java/com/example/CalcTest.java";
+
+    #[test]
+    fn conditions_are_warnings_and_disabled_is_an_error() {
+        for (annotation, severity) in [
+            ("@DisabledOnOs(OS.WINDOWS)", "Warning"),
+            (
+                "@EnabledIfSystemProperty(named = \"ci\", matches = \"true\")",
+                "Warning",
+            ),
+            ("@EnabledForJreRange(min = JRE.JAVA_21)", "Warning"),
+            ("@Disabled", "Error"),
+        ] {
+            let hunk = format!("+    {annotation}\n     @Test\n     void adds() {{\n");
+            assert_eq!(
+                findings_of_hunk(PATH, &hunk),
+                [format!("{severity} java/added-skip {annotation}")]
+            );
+        }
+        let hunk = "\
+-    @DisabledOnOs(OS.WINDOWS)
++    @DisabledOnOs({OS.WINDOWS, OS.MAC})
+     @Test
+     void adds() {
+";
+        assert_eq!(findings_of_hunk(PATH, hunk), [""; 0]);
+    }
+
+    #[test]
+    fn a_method_that_stays_with_fewer_cases_is_flagged() {
+        for (old, new, lost) in [
+            (
+                "@ValueSource(ints = {1, 2, 3})",
+                "@ValueSource(ints = {1, 3})",
+                "2",
+            ),
+            (
+                "@CsvSource(value = {\"a,1\", \"b,2\"}, nullValues = {\"NA\"})",
+                "@CsvSource(value = {\"a,1\"}, nullValues = {\"NA\"})",
+                "\"b,2\"",
+            ),
+            ("@NullAndEmptySource", "@NullSource", "@EmptySource"),
+        ] {
+            let hunk = format!(
+                "     @ParameterizedTest\n-    {old}\n+    {new}\n     void parses(String s) {{\n"
+            );
+            assert_eq!(
+                findings_of_hunk(PATH, &hunk),
+                [format!("Error java/deleted-test {lost}")]
+            );
+        }
+        let hunk = "     @ParameterizedTest\n-    @EmptySource\n     @ValueSource(strings = {\"a\"})\n     void parses(String s) {\n";
+        assert_eq!(
+            findings_of_hunk(PATH, hunk),
+            ["Error java/deleted-test @EmptySource"]
+        );
+    }
+
+    #[test]
+    fn edited_and_moved_cases_are_clean() {
+        for (old, new) in [
+            ("@ValueSource(ints = {1, 2})", "@ValueSource(ints = {1, 3})"),
+            ("@ValueSource(ints = {1, 2})", "@MethodSource(\"numbers\")"),
+            ("@NullAndEmptySource", "@EmptySource\n+    @NullSource"),
+        ] {
+            let hunk = format!(
+                "     @ParameterizedTest\n-    {old}\n+    {new}\n     void parses(String s) {{\n"
+            );
+            assert_eq!(findings_of_hunk(PATH, &hunk), [""; 0], "{hunk}");
+        }
+    }
+}

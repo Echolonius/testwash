@@ -324,3 +324,78 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         added_asserts: out_added_asserts,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::analyzer::findings_of_hunk;
+
+    const PATH: &str = "tests/CalcTest.php";
+
+    #[test]
+    fn pest_skips_are_flagged() {
+        for (call, severity) in [
+            ("->skip()", "Error"),
+            ("->skip('later')", "Error"),
+            ("->only()", "Error"),
+            ("->todo()", "Error"),
+            ("->skip($isWindows, 'posix')", "Warning"),
+            ("->skipOnWindows()", "Warning"),
+        ] {
+            let hunk =
+                format!("-it('adds', fn () => run());\n+it('adds', fn () => run()){call};\n");
+            assert_eq!(
+                findings_of_hunk(PATH, &hunk),
+                [format!("{severity} php/added-skip {call}")]
+            );
+        }
+        // The test starts above the hunk.
+        let tail = "     run();\n-});\n+})->with('sums')->skip('later');\n \n";
+        assert_eq!(
+            findings_of_hunk(PATH, tail),
+            ["Error php/added-skip })->with('sums')->skip('later');"]
+        );
+    }
+
+    #[test]
+    fn other_skips_and_new_reasons_are_clean() {
+        for hunk in [
+            "+$rows = $query->skip(5)->get();\n",
+            "+$rows = collect($all)->skip(5);\n",
+            "+$user = $request->only('name');\n",
+            "+})->skip(5);\n",
+            "+it('adds', fn () => run())->skip(false);\n",
+            "+// it('adds', fn () => run())->skip();\n",
+            "-it('adds', fn () => run())->skip('a');\n+it('adds', fn () => run())->skip('b');\n",
+        ] {
+            assert_eq!(findings_of_hunk(PATH, hunk), [""; 0], "{hunk}");
+        }
+    }
+
+    #[test]
+    fn phpunit_attributes_are_read() {
+        let hunk = "\
+     #[Test]
++    #[RequiresPhp('>= 9')]
+-    #[DataProvider('sums')]
++    #[DataProvider('moreSums')]
+     public function adds(int $a) {
+     }
+";
+        assert_eq!(
+            findings_of_hunk(PATH, hunk),
+            ["Warning php/added-skip #[RequiresPhp('>= 9')]"]
+        );
+        let deleted = "\
+-    #[Test]
+-    #[DataProvider('sums')]
+-    public function adds(int $a) {
+-    }
+     public function helper() {
+     }
+";
+        assert_eq!(
+            findings_of_hunk(PATH, deleted),
+            ["Error php/deleted-test function adds()"]
+        );
+    }
+}

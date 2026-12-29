@@ -765,6 +765,7 @@ pub fn analyze(file: &FileDiff, lang: Language) -> Result<FileAnalysis> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analyzer::findings_of_hunk;
     use crate::diff::parse_unified_diff;
 
     #[test]
@@ -892,5 +893,80 @@ index 1111111..2222222 100644
             .filter(|f| f.rule_id == "js/added-skip")
             .collect();
         assert!(hits.is_empty(), "got findings: {hits:?}");
+    }
+
+    const PATH: &str = "src/api.test.ts";
+
+    #[test]
+    fn node_and_bun_skips_are_flagged() {
+        for (line, finding) in [
+            ("t.skip('later');", "Error js/added-skip"),
+            ("test('a', { skip: 'later' }, run);", "Error js/added-skip"),
+            (
+                "test('a', { todo: 'later' }, run);",
+                "Warning js/added-todo",
+            ),
+            (
+                "test('a', { skip: isWindows }, run);",
+                "Warning js/added-conditional-skip",
+            ),
+            (
+                "test.skipIf(isWindows)('a', run);",
+                "Warning js/added-conditional-skip",
+            ),
+            (
+                "test.todoIf(isWindows)('a', run);",
+                "Warning js/added-conditional-skip",
+            ),
+            (
+                "test.if(isLinux)('a', run);",
+                "Warning js/added-conditional-skip",
+            ),
+            ("test.if(false)('a', run);", "Error js/added-skip"),
+        ] {
+            assert_eq!(
+                findings_of_hunk(PATH, &format!("+{line}\n")),
+                [format!("{finding} {line}")]
+            );
+        }
+    }
+
+    #[test]
+    fn mentions_and_open_guards_skip_nothing() {
+        for line in [
+            "// test.skipIf(true)('a', run);",
+            "log(\"t.skip() and test.skipIf(true)\");",
+            "log(`it.skip('a')`);",
+            "test('a', { skip: false }, run);",
+            "test('a', { skip: '' }, run);",
+            "test.if(true)('a', run);",
+            "test.todoIf(false)('a', run);",
+        ] {
+            assert_eq!(
+                findings_of_hunk(PATH, &format!("+{line}\n")),
+                [""; 0],
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_guard_on_a_test_does_not_delete_it() {
+        for line in [
+            "test.skipIf(isWindows)('a', run);",
+            "test('a', { skip: isWindows }, run);",
+        ] {
+            assert_eq!(
+                findings_of_hunk(PATH, &format!("-test('a', run);\n+{line}\n")),
+                [format!("Warning js/added-conditional-skip {line}")]
+            );
+        }
+        assert_eq!(
+            findings_of_hunk(
+                PATH,
+                "-test.skipIf(isWindows)('a', run);\n test('b', run);\n"
+            ),
+            ["Error js/deleted-test test.skipIf(isWindows)('a', run);"]
+        );
     }
 }

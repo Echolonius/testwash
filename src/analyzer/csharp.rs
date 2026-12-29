@@ -558,3 +558,63 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         added_asserts: out_added_asserts,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::analyzer::findings_of_hunk;
+
+    const PATH: &str = "tests/CalcTests.cs";
+
+    #[test]
+    fn a_method_that_stays_with_fewer_cases_is_flagged() {
+        for attr in ["InlineData", "TestCase", "DataRow"] {
+            let hunk = format!(
+                "     [{attr}(1, 2)]\n-    [{attr}(3, 4)]\n-    [{attr}(5, 6)]\n     public void Adds(int a, int b) {{\n"
+            );
+            assert_eq!(
+                findings_of_hunk(PATH, &hunk),
+                [format!("Error csharp/deleted-test [{attr}(3, 4)]")]
+            );
+        }
+        // The method itself may stand below the hunk.
+        let hunk = "\
+     [Theory]
+-    [InlineData(1)]
+     [InlineData(2)]
+     [InlineData(3)]
+     [InlineData(4)]
+";
+        assert_eq!(
+            findings_of_hunk(PATH, hunk),
+            ["Error csharp/deleted-test [InlineData(1)]"]
+        );
+    }
+
+    #[test]
+    fn edited_and_moved_cases_are_clean() {
+        for hunk in [
+            "-    [InlineData(1)]\n+    [InlineData(9)]\n     public void Adds(int a) {\n",
+            "-    [TestCase(1)]\n-    [TestCase(2)]\n+    [TestCaseSource(nameof(Sums))]\n     public void Adds(int a) {\n",
+            "-    [Theory]\n-    [InlineData(1)]\n-    public void Adds(int a) {\n+    [Fact]\n+    public void Adds() {\n",
+            "+    [InlineData(1)]\n     public void Adds(int a) {\n",
+        ] {
+            assert_eq!(findings_of_hunk(PATH, hunk), [""; 0], "{hunk}");
+        }
+    }
+
+    #[test]
+    fn a_deleted_theory_is_reported_once() {
+        let hunk = "\
+-    [Theory]
+-    [InlineData(1)]
+-    [InlineData(2)]
+-    public void Adds(int a) {
+-    }
+     public void Helper() {
+";
+        assert_eq!(
+            findings_of_hunk(PATH, hunk),
+            ["Error csharp/deleted-test [Test] void Adds(...)"]
+        );
+    }
+}

@@ -392,3 +392,84 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         added_asserts: out_added_asserts,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::analyzer::findings_of_hunk;
+
+    const PATH: &str = "spec/user_spec.rb";
+
+    #[test]
+    fn rspec_and_minitest_skips_are_flagged() {
+        for (hunk, evidence) in [
+            ("+  xdescribe 'a' do\n   end\n", "xdescribe 'a' do"),
+            ("+  xcontext 'a' do\n   end\n", "xcontext 'a' do"),
+            ("+  xit 'a' do\n   end\n", "xit 'a' do"),
+            ("   it 'a' do\n+    pending\n     run\n   end\n", "pending"),
+            (
+                "   it 'a' do\n+    pending 'later'\n     run\n   end\n",
+                "pending 'later'",
+            ),
+            (
+                "   def test_a\n+    skip('later')\n     run\n   end\n",
+                "skip('later')",
+            ),
+            (
+                "   def test_a\n+    skip if windows?\n     run\n   end\n",
+                "skip if windows?",
+            ),
+        ] {
+            assert_eq!(
+                findings_of_hunk(PATH, hunk),
+                [format!("Error ruby/added-skip {evidence}")]
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_reason_is_clean_and_a_moved_skip_is_not() {
+        for (old, new) in [
+            ("skip 'a'", "skip 'b'"),
+            ("skip", "skip 'b'"),
+            ("pending 'a'", "pending('b')"),
+        ] {
+            let hunk = format!("   def test_a\n-    {old}\n+    {new}\n     run\n   end\n");
+            assert_eq!(findings_of_hunk(PATH, &hunk), [""; 0], "{hunk}");
+        }
+        let moved = "\
+   it 'a' do
+-    skip 'x'
+     run
+   end
+   it 'b' do
++    skip 'x'
+     run
+   end
+";
+        assert_eq!(
+            findings_of_hunk(PATH, moved),
+            ["Error ruby/added-skip skip 'x'"]
+        );
+    }
+
+    #[test]
+    fn a_variable_named_pending_is_no_skip() {
+        let hunk = "   it 'a' do\n+    pending = Order.pending\n+    check(pending)\n   end\n";
+        assert_eq!(findings_of_hunk(PATH, hunk), [""; 0]);
+    }
+
+    #[test]
+    fn a_multi_line_example_that_goes_is_a_deleted_test() {
+        let hunk = "\
+-  it 'rejects',
+-     :slow do
+-    run
+-  end
+   it 'accepts' do
+";
+        assert_eq!(
+            findings_of_hunk(PATH, hunk),
+            ["Error ruby/deleted-test it 'rejects',"]
+        );
+    }
+}
