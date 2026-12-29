@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use tree_sitter::{Node, Parser};
 
-use crate::analyzer::cases::{list_rows, CaseKind, CaseRows, Cases, UNSEEN};
-use crate::analyzer::fluent::{FluentChain, FluentChecks};
+use crate::analyzer::cases::{case_row, list_rows, CaseKind, CaseRows, Cases, UNSEEN};
+use crate::analyzer::fluent::{is_description, FluentChain, ASSERT_THAT};
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, is_self_comparison, is_test_path, normalize_ws,
     touches_changed, FileAnalysis,
@@ -45,13 +45,13 @@ pub fn is_java_test_file(path: &str) -> bool {
         || filename.ends_with("testcase.java")
 }
 
-fn annotation_simple_name(raw: &str) -> &str {
+pub fn annotation_simple_name(raw: &str) -> &str {
     let no_at = raw.trim().strip_prefix('@').unwrap_or(raw.trim());
     let head = no_at.split('(').next().unwrap_or(no_at).trim();
     head.rsplit('.').next().unwrap_or(head)
 }
 
-fn is_test_annotation(name: &str) -> bool {
+pub fn is_test_annotation(name: &str) -> bool {
     matches!(
         annotation_simple_name(name),
         "Test" | "ParameterizedTest" | "RepeatedTest" | "TestFactory" | "TestTemplate"
@@ -86,7 +86,7 @@ fn enclosing_method_name(node: Node<'_>, src: &[u8]) -> Option<String> {
 }
 
 /// `@DisabledOnOs`, `@EnabledIfSystemProperty` and the other conditions of JUnit 5.
-fn is_conditional_skip_annotation(name: &str) -> bool {
+pub fn is_conditional_skip_annotation(name: &str) -> bool {
     let simple = annotation_simple_name(name);
     simple
         .strip_prefix("Disabled")
@@ -98,43 +98,48 @@ fn is_conditional_skip_annotation(name: &str) -> bool {
         })
 }
 
-fn is_skip_annotation(name: &str) -> bool {
+pub fn is_skip_annotation(name: &str) -> bool {
     matches!(annotation_simple_name(name), "Disabled" | "Ignore")
         || is_conditional_skip_annotation(name)
 }
 
-/// Kind of a data annotation, and its cases.
-fn annotation_cases(node: Node<'_>, norm: &str, src: &[u8]) -> Option<(CaseKind, CaseRows)> {
-    let (first, last) = (node.start_position().row, node.end_position().row);
-    let whole = |kind| Some((kind, vec![(first, last, norm.to_string())]));
-    match annotation_simple_name(norm) {
-        "Test" => whole(CaseKind::PlainTest),
-        "NullSource" | "EmptySource" => whole(CaseKind::Case),
+/// Kind of a data annotation and its cases, given the annotation as one row. `listed` reads the
+/// cases that `@ValueSource` or `@CsvSource` writes out, if they are a list.
+pub fn annotation_cases(
+    row: (usize, usize, String),
+    listed: impl FnOnce() -> Option<CaseRows>,
+) -> Option<(CaseKind, CaseRows)> {
+    let (first, last) = (row.0, row.1);
+    match annotation_simple_name(&row.2) {
+        "Test" => Some((CaseKind::PlainTest, vec![row])),
+        "NullSource" | "EmptySource" => Some((CaseKind::Case, vec![row])),
         "NullAndEmptySource" => Some((
             CaseKind::Case,
             ["@NullSource", "@EmptySource"]
                 .map(|text| (first, last, text.to_string()))
                 .to_vec(),
         )),
-        "ValueSource" | "CsvSource" if !norm.contains("textBlock") => {
-            let args = node.child_by_field_name("arguments")?;
-            let mut cursor = args.walk();
-            let list = args.named_children(&mut cursor).find_map(|arg| {
-                let key = arg.child_by_field_name("key");
-                if key.is_some_and(|k| k.utf8_text(src) == Ok("nullValues")) {
-                    return None;
-                }
-                let value = arg.child_by_field_name("value").unwrap_or(arg);
-                (value.kind() == "element_value_array_initializer").then_some(value)
-            });
-            let Some(list) = list else {
-                return whole(CaseKind::Case);
-            };
-            Some((CaseKind::Case, list_rows(list, src)))
+        "ValueSource" | "CsvSource" if !row.2.contains("textBlock") => {
+            Some((CaseKind::Case, listed().unwrap_or_else(|| vec![row])))
         }
-        name if name.ends_with("Source") => whole(CaseKind::Source),
+        name if name.ends_with("Source") => Some((CaseKind::Source, vec![row])),
         _ => None,
     }
+}
+
+/// The list of `@ValueSource(ints = {1, 2})` or `@CsvSource({"a,1", "b,2"})`.
+fn written_cases(node: Node<'_>, src: &[u8]) -> Option<CaseRows> {
+    let args = node.child_by_field_name("arguments")?;
+    let mut cursor = args.walk();
+    let list = args.named_children(&mut cursor).find_map(|arg| {
+        let key = arg.child_by_field_name("key");
+        if key.is_some_and(|k| k.utf8_text(src) == Ok("nullValues")) {
+            return None;
+        }
+        let value = arg.child_by_field_name("value").unwrap_or(arg);
+        (value.kind() == "element_value_array_initializer").then_some(value)
+    });
+    list.map(|list| list_rows(list, src))
 }
 
 fn is_assertion_call(callee: &str) -> bool {
@@ -164,35 +169,6 @@ fn is_assertion_call(callee: &str) -> bool {
         )
 }
 
-/// AssertJ and Truth checks that `java/assertion-weakened` compares.
-const FLUENT_CHECKS: FluentChecks = FluentChecks {
-    is_exact: |name| {
-        matches!(
-            name,
-            "isEqualTo"
-                | "isEqualByComparingTo"
-                | "isSameAs"
-                | "hasValue"
-                | "contains"
-                | "containsExactly"
-        )
-    },
-    is_weak: |name| {
-        matches!(
-            name,
-            "isNotNull" | "isPresent" | "isNotEmpty" | "isInstanceOf"
-        )
-    },
-};
-
-/// AssertJ calls that only word the failure message.
-fn is_fluent_description(name: &str) -> bool {
-    matches!(
-        name,
-        "as" | "describedAs" | "withFailMessage" | "overridingErrorMessage"
-    )
-}
-
 /// Read `assertThat(x).a().b(y)` from its last call, without its descriptions. `None` for any
 /// other call, and for a call that a longer chain goes on from.
 fn fluent_chain(node: Node<'_>, src: &[u8], line: Option<usize>) -> Option<FluentChain> {
@@ -215,9 +191,9 @@ fn fluent_chain(node: Node<'_>, src: &[u8], line: Option<usize>) -> Option<Fluen
                 .trim()
                 .to_string();
             calls.reverse();
-            return Some(FLUENT_CHECKS.chain(subject, text(cur)?, calls, line));
+            return Some(ASSERT_THAT.chain(subject, text(cur)?, calls, line));
         }
-        if !is_fluent_description(&name) {
+        if !is_description(&name) {
             calls.push((name.clone(), format!(".{name}{args}")));
         }
         cur = cur.child_by_field_name("object")?;
@@ -353,8 +329,9 @@ fn extract_side_items(
                     .and_then(|n| n.utf8_text(src).ok())
                     .unwrap_or_default();
                 out.cases.methods.insert(method.to_string());
-                for (ann_node, ann_text) in &anns {
-                    if let Some(cases) = annotation_cases(*ann_node, ann_text, src) {
+                for (ann_node, _) in &anns {
+                    let row = case_row(*ann_node, src);
+                    if let Some(cases) = annotation_cases(row, || written_cases(*ann_node, src)) {
                         out.cases.add(method, cases, line_map, row_offset);
                     }
                 }
@@ -557,7 +534,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             .iter()
             .map(|(_, _, actual)| actual.clone())
             .collect();
-        findings.extend(FLUENT_CHECKS.weakened(
+        findings.extend(ASSERT_THAT.weakened(
             rem.chains,
             add.chains,
             &added_equals,

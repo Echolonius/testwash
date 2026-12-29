@@ -1,4 +1,4 @@
-//! Fluent assertion chains: `assertThat(x).isEqualTo(y)` (AssertJ, Truth) and
+//! Fluent assertion chains: `assertThat(x).isEqualTo(y)` (AssertJ, Truth, AssertK) and
 //! `x.Should().Be(y)` (FluentAssertions).
 
 use crate::analyzer::cancel_unchanged;
@@ -22,6 +22,36 @@ pub struct FluentChain {
 pub struct FluentChecks {
     pub is_exact: fn(&str) -> bool,
     pub is_weak: fn(&str) -> bool,
+}
+
+/// Checks on `assertThat(x)` of AssertJ, Truth and AssertK.
+pub const ASSERT_THAT: FluentChecks = FluentChecks {
+    is_exact: |name| {
+        matches!(
+            name,
+            "isEqualTo"
+                | "isEqualByComparingTo"
+                | "isSameAs"
+                | "isSameInstanceAs"
+                | "hasValue"
+                | "contains"
+                | "containsExactly"
+        )
+    },
+    is_weak: |name| {
+        matches!(
+            name,
+            "isNotNull" | "isPresent" | "isNotEmpty" | "isInstanceOf"
+        )
+    },
+};
+
+/// AssertJ calls that only word the failure message.
+pub fn is_description(name: &str) -> bool {
+    matches!(
+        name,
+        "as" | "describedAs" | "withFailMessage" | "overridingErrorMessage"
+    )
 }
 
 impl FluentChecks {

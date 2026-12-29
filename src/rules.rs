@@ -255,19 +255,19 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "kotlin/deleted-test",
         name: "KotlinDeletedTest",
-        short_description: "Kotlin JUnit test method (@Test / @ParameterizedTest / @RepeatedTest / @TestFactory / @TestTemplate) was deleted",
+        short_description: "Kotlin JUnit test method (@Test / @ParameterizedTest / @RepeatedTest / @TestFactory / @TestTemplate), one of its cases or a Kotest test was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
         id: "kotlin/added-skip",
         name: "KotlinAddedSkip",
-        short_description: "Kotlin test skip (@Ignore / @Disabled) was added",
+        short_description: "Kotlin test skip (@Ignore / @Disabled / @DisabledOnOs / Kotest xtest / etc.) was added",
         default_severity: Severity::Error,
     },
     RuleMeta {
         id: "kotlin/assertion-weakened",
         name: "KotlinAssertionWeakened",
-        short_description: "Kotlin test assertion (assertEquals / assertTrue / assertThat / etc.) was removed",
+        short_description: "Kotlin test assertion (assertEquals / assertTrue / assertThat / etc.) was removed or weakened",
         default_severity: Severity::Error,
     },
     RuleMeta {
