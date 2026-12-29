@@ -136,6 +136,7 @@ pub fn render_hook(report: &Report, blocked: bool) -> Result<String> {
                 "file": f.file,
                 "line": f.line,
                 "message": f.message,
+                "remediation": remediation_hint(&f.rule_id),
             })
         })
         .collect();
@@ -278,6 +279,18 @@ const OUTCOME_ORDER: &[&str] = &[
     "ci/policy",
     "other",
 ];
+
+fn remediation_hint(rule_id: &str) -> &'static str {
+    match outcome_bucket(rule_id) {
+        "deleted" => "Restore the deleted test or parameter case, or move it to an active test file in the same diff.",
+        "skipped" => "Remove the skip/disable marker and fix the underlying failure; if genuinely environment-gated, use a documented dynamic guard or explicit policy.",
+        "weakened" => "Preserve the original assertion strength and error handling; fix the production code instead of loosening the test.",
+        "suppression" => "Address the specific error or warning directly instead of adding broad suppressions or catch-all blocks.",
+        "snapshot/harness" => "Avoid changing shared test harnesses or snapshots unless the behavior change is intentional and reviewed.",
+        "ci/policy" => "Keep CI failure gates and testwash.toml strictness intact; do not bypass checks with `|| true`, skip flags, or weakened thresholds.",
+        _ => "Review this finding and ensure test coverage and verification strength are preserved.",
+    }
+}
 
 fn outcome_bucket(rule_id: &str) -> &'static str {
     let (prefix, suffix) = rule_id.split_once('/').unwrap_or(("", rule_id));
@@ -1277,5 +1290,12 @@ mod tests {
         assert!(xml.contains("tests/a&amp;b.rs:5"));
         assert!(xml.contains("&lt;ignore&gt;"));
         assert!(format_summary_only(&flagged).contains("1 skipped"));
+
+        let hook_json = render(&flagged, OutputFormat::Hook).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&hook_json).unwrap();
+        let hint = parsed["findings"][0]["remediation"]
+            .as_str()
+            .expect("remediation hint");
+        assert!(hint.contains("skip/disable"), "unexpected hint: {hint}");
     }
 }
