@@ -1309,4 +1309,41 @@ mod tests {
             .expect("remediation hint");
         assert!(hint.contains("skip/disable"), "unexpected hint: {hint}");
     }
+
+    #[test]
+    fn text_summary_includes_suppressed_and_baselined_counts() {
+        use crate::model::{Finding, Language, Report, Severity, Summary};
+        let clean = Report {
+            version: "0.23.0".into(),
+            summary: Summary::from_findings_with_counts(&[], 2, 1, 3),
+            findings: vec![],
+        };
+        let clean_text = render(&clean, OutputFormat::Text).unwrap();
+        assert!(
+            clean_text.contains("1 suppressed by testwash:allow")
+                && clean_text.contains("3 baselined"),
+            "unexpected clean text summary: {clean_text}"
+        );
+
+        let findings = vec![Finding {
+            rule_id: "rust/added-ignore".into(),
+            severity: Severity::Error,
+            language: Language::Rust,
+            file: "tests/a.rs".into(),
+            line: 5,
+            message: "Added ignore".into(),
+            evidence: "#[ignore]".into(),
+        }];
+        let flagged = Report {
+            version: "0.23.0".into(),
+            summary: Summary::from_findings_with_counts(&findings, 1, 2, 1),
+            findings,
+        };
+        let flagged_text = render(&flagged, OutputFormat::Text).unwrap();
+        assert!(
+            flagged_text.contains("2 suppressed by testwash:allow")
+                && flagged_text.contains("1 baselined"),
+            "unexpected flagged text summary: {flagged_text}"
+        );
+    }
 }

@@ -915,3 +915,132 @@ fn cli_diff_file_handles_empty_bom_crlf_and_missing() {
         .unwrap();
     assert_eq!(out_missing.status.code(), Some(2));
 }
+
+#[test]
+fn cli_mcp_stdio_round_trip_explain_rule_and_baseline() {
+    let dir = tempfile::tempdir().unwrap();
+    let diff = "diff --git a/tests/a.rs b/tests/a.rs\n--- a/tests/a.rs\n+++ b/tests/a.rs\n@@ -1,2 +1,3 @@\n+#[ignore]\n #[test]\n fn t() {}\n";
+    let baseline_path = dir.path().join("baseline.json");
+
+    let write_bl = Command::cargo_bin("testwash")
+        .unwrap()
+        .args([
+            "--no-config",
+            "--write-baseline",
+            baseline_path.to_str().unwrap(),
+        ])
+        .write_stdin(diff)
+        .output()
+        .unwrap();
+    assert_eq!(write_bl.status.code(), Some(0));
+
+    let missing_bl = dir.path().join("does-not-exist.json");
+    let requests = [
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {}
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized"
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "explain_rule",
+                "arguments": { "rule_id": "rust/added-ignore" }
+            }
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "explain_rule",
+                "arguments": { "rule_id": "no/such-rule" }
+            }
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "check_diff",
+                "arguments": {
+                    "diff": diff,
+                    "baseline": baseline_path.to_str().unwrap()
+                }
+            }
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "check_diff",
+                "arguments": {
+                    "diff": diff,
+                    "baseline": missing_bl.to_str().unwrap()
+                }
+            }
+        }),
+    ];
+    let stdin_payload: String = requests.iter().map(|r| format!("{r}\n")).collect();
+
+    let out = Command::cargo_bin("testwash")
+        .unwrap()
+        .arg("--mcp")
+        .write_stdin(stdin_payload)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "mcp exited with {:?}", out.status);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let responses: Vec<Value> = stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(responses.len(), 5, "notification should yield no response");
+
+    assert_eq!(responses[0]["id"], 1);
+    assert_eq!(responses[0]["result"]["serverInfo"]["name"], "testwash");
+
+    assert_eq!(responses[1]["id"], 2);
+    assert_eq!(responses[1]["result"]["isError"], false);
+    let rule: Value = serde_json::from_str(
+        responses[1]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rule["id"], "rust/added-ignore");
+    assert!(!rule["remediation"].as_str().unwrap().is_empty());
+
+    assert_eq!(responses[2]["id"], 3);
+    assert_eq!(responses[2]["error"]["code"], -32602);
+    assert!(responses[2]["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("unknown rule"));
+
+    assert_eq!(responses[3]["id"], 4);
+    assert_eq!(responses[3]["result"]["isError"], false);
+    let report: Value = serde_json::from_str(
+        responses[3]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(report["summary"]["total"], 0);
+    assert_eq!(report["summary"]["baselined"], 1);
+
+    assert_eq!(responses[4]["id"], 5);
+    assert_eq!(responses[4]["error"]["code"], -32602);
+    assert!(responses[4]["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("invalid baseline"));
+}
