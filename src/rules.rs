@@ -345,7 +345,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "cpp/added-skip",
         name: "CppAddedSkip",
-        short_description: "C++ GoogleTest skip (GTEST_SKIP() or DISABLED_ prefix) was added",
+        short_description: "C++ test skip was added: GTEST_SKIP(), DISABLED_ prefix, Catch2 [.], [!hide] or [!shouldfail] tag, or doctest::skip",
         default_severity: Severity::Error,
     },
     RuleMeta {
