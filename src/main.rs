@@ -158,6 +158,26 @@ struct Cli {
     #[arg(long)]
     receipt_bind_binary: bool,
 
+    /// Sign --receipt offline with an OpenSSH Ed25519 private key (`ssh-keygen -Y sign` -> `<receipt>.sig`)
+    #[arg(long, value_name = "KEY_PATH", requires = "receipt")]
+    sign_receipt_key: Option<PathBuf>,
+
+    /// Verify a receipt JSON file offline against an OpenSSH signature and allowed_signers file
+    #[arg(long, value_name = "RECEIPT_PATH", requires_all = ["allowed_signers", "signer_identity"])]
+    verify_receipt: Option<PathBuf>,
+
+    /// Signature file path for --verify-receipt (defaults to `<RECEIPT_PATH>.sig`)
+    #[arg(long, value_name = "SIG_PATH")]
+    signature: Option<PathBuf>,
+
+    /// OpenSSH allowed_signers file for --verify-receipt
+    #[arg(long, value_name = "PATH")]
+    allowed_signers: Option<PathBuf>,
+
+    /// Signer identity (principal) expected in --allowed-signers for --verify-receipt
+    #[arg(long, value_name = "ID")]
+    signer_identity: Option<String>,
+
     /// Immutable base/org policy TOML file; fails (exit 2) if repo config or CLI flags weaken it
     #[arg(long, value_name = "PATH")]
     policy_base: Option<PathBuf>,
@@ -720,6 +740,24 @@ fn run() -> Result<u8> {
         return Ok(0);
     }
 
+    if let Some(receipt_path) = cli.verify_receipt.as_deref() {
+        let sig_path = cli.signature.clone().unwrap_or_else(|| {
+            let mut s = receipt_path.as_os_str().to_os_string();
+            s.push(".sig");
+            PathBuf::from(s)
+        });
+        let allowed = cli.allowed_signers.as_deref().unwrap();
+        let identity = cli.signer_identity.as_deref().unwrap();
+        let ok = testwash::receipt::verify_receipt_ssh(receipt_path, &sig_path, allowed, identity)?;
+        if ok {
+            println!("testwash: receipt signature valid ({identity})");
+            return Ok(0);
+        } else {
+            eprintln!("testwash: receipt signature INVALID");
+            return Ok(1);
+        }
+    }
+
     if cli.verify {
         let base = cli.base.as_deref().unwrap_or("HEAD~1");
         let head = cli.head.as_deref().unwrap_or("HEAD");
@@ -846,6 +884,9 @@ fn run() -> Result<u8> {
         }
         let receipt_json = receipt.to_json_pretty()?;
         write_atomic(receipt_path, &receipt_json)?;
+        if let Some(key_path) = cli.sign_receipt_key.as_deref() {
+            testwash::receipt::sign_receipt_ssh(receipt_path, key_path)?;
+        }
     }
     if cli.no_evidence {
         redact_evidence(&mut report);

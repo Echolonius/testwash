@@ -1,10 +1,76 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use crate::config::Config;
 use crate::model::Report;
 
 pub const RECEIPT_SCHEMA_VERSION: u32 = 1;
+pub const RECEIPT_SIGNING_NAMESPACE: &str = "testwash-receipt";
+
+/// Compute DSSE v1 Pre-Authentication Encoding (PAE) bytes:
+/// `"DSSEv1 " + len(type) + " " + type + " " + len(payload) + " " + payload`.
+pub fn dsse_pae(payload_type: &str, payload: &[u8]) -> Vec<u8> {
+    let header = format!(
+        "DSSEv1 {} {} {} ",
+        payload_type.len(),
+        payload_type,
+        payload.len()
+    );
+    let mut out = Vec::with_capacity(header.len() + payload.len());
+    out.extend_from_slice(header.as_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
+/// Sign a receipt file offline using an OpenSSH Ed25519 private key (`ssh-keygen -Y sign`).
+/// Produces `<receipt_path>.sig` in OpenSSH armored signature format under namespace
+/// `testwash-receipt`.
+pub fn sign_receipt_ssh(receipt_path: &Path, key_path: &Path) -> Result<PathBuf> {
+    let status = Command::new("ssh-keygen")
+        .args(["-Y", "sign", "-f"])
+        .arg(key_path)
+        .args(["-n", RECEIPT_SIGNING_NAMESPACE])
+        .arg(receipt_path)
+        .stdout(Stdio::null())
+        .status()
+        .context("failed to run ssh-keygen for receipt signing")?;
+    if !status.success() {
+        anyhow::bail!("ssh-keygen -Y sign failed with status {status}");
+    }
+    let mut sig = receipt_path.as_os_str().to_os_string();
+    sig.push(".sig");
+    Ok(PathBuf::from(sig))
+}
+
+/// Verify a receipt file offline against an OpenSSH `allowed_signers` file and signer identity
+/// (`ssh-keygen -Y verify`). Returns `Ok(true)` if the signature is cryptographically valid.
+pub fn verify_receipt_ssh(
+    receipt_path: &Path,
+    sig_path: &Path,
+    allowed_signers: &Path,
+    identity: &str,
+) -> Result<bool> {
+    let bytes = std::fs::read(receipt_path)
+        .with_context(|| format!("failed to read receipt `{}`", receipt_path.display()))?;
+    let mut child = Command::new("ssh-keygen")
+        .args(["-Y", "verify", "-f"])
+        .arg(allowed_signers)
+        .args(["-I", identity, "-n", RECEIPT_SIGNING_NAMESPACE, "-s"])
+        .arg(sig_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("failed to run ssh-keygen for receipt verification")?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(&bytes)?;
+    }
+    let status = child.wait()?;
+    Ok(status.success())
+}
 
 const SHA256_K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -361,5 +427,14 @@ index 1111111..2222222 100644
         assert_eq!(r_pass.verdict, "pass");
         assert_eq!(ra.policy_sha256, r_pass.policy_sha256);
         assert_eq!(ra.diff_sha256, r_pass.diff_sha256);
+    }
+
+    #[test]
+    fn dsse_pae_matches_spec_encoding() {
+        let pae = dsse_pae("application/vnd.testwash.receipt+json", b"{\"ok\":true}");
+        assert_eq!(
+            pae,
+            b"DSSEv1 37 application/vnd.testwash.receipt+json 11 {\"ok\":true}"
+        );
     }
 }
