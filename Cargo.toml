@@ -40,7 +40,8 @@ tempfile = "3"
 
 [profile.release]
 strip = true
-lto = "thin"
+lto = true
+codegen-units = 1
 
 [package.metadata.binstall]
 pkg-fmt = "tgz"
