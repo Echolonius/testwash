@@ -8,6 +8,10 @@ enum Provider {
     CircleCi,
     Buildkite,
     AzurePipelines,
+    Bitbucket,
+    Drone,
+    Travis,
+    Woodpecker,
 }
 
 impl Provider {
@@ -26,6 +30,14 @@ impl Provider {
         } else if norm.ends_with("/azure-pipelines.yml") || norm.ends_with("/azure-pipelines.yaml")
         {
             Some(Self::AzurePipelines)
+        } else if norm.ends_with("/bitbucket-pipelines.yml") {
+            Some(Self::Bitbucket)
+        } else if norm.ends_with("/.drone.yml") || norm.ends_with("/.drone.yaml") {
+            Some(Self::Drone)
+        } else if norm.ends_with("/.travis.yml") {
+            Some(Self::Travis)
+        } else if is_yaml && (norm.contains("/.woodpecker/") || norm.contains("/.woodpecker.y")) {
+            Some(Self::Woodpecker)
         } else {
             None
         }
@@ -38,6 +50,10 @@ impl Provider {
             Self::CircleCi => "CircleCI config",
             Self::Buildkite => "Buildkite pipeline",
             Self::AzurePipelines => "Azure Pipelines config",
+            Self::Bitbucket => "Bitbucket Pipelines config",
+            Self::Drone => "Drone CI pipeline",
+            Self::Travis => "Travis CI config",
+            Self::Woodpecker => "Woodpecker CI workflow",
         }
     }
 }
@@ -104,6 +120,15 @@ fn is_weakening_ci_line(provider: Provider, line: &str) -> Option<&'static str> 
             (Provider::AzurePipelines, "enabled") if v == "false" || v == "no" => {
                 return Some("enabled: false");
             }
+            (Provider::Bitbucket, "strategy") if v == "ignore" => return Some("strategy: ignore"),
+            (Provider::Bitbucket, "on-fail") if v.contains("strategy") && v.contains("ignore") => {
+                return Some("strategy: ignore");
+            }
+            (Provider::Drone | Provider::Woodpecker, "failure") if v == "ignore" => {
+                return Some("failure: ignore");
+            }
+            // The value is a list of jobs, mostly on the lines below.
+            (Provider::Travis, "allow_failures") if v != "[]" => return Some("allow_failures"),
             _ => {}
         }
         if key_t == "if"
@@ -966,6 +991,90 @@ index 1111111..2222222 100644
             "  # Enabled: \"false\"",
         ];
         assert!(ci_patterns("azure-pipelines.yml", &benign).is_empty());
+    }
+
+    #[test]
+    fn bitbucket_drone_travis_and_woodpecker_flag_ignored_failures() {
+        type Case<'a> = (&'a [&'a str], &'a str, &'a [&'a str], &'a str);
+        let cases: [Case; 4] = [
+            (
+                &["bitbucket-pipelines.yml", "app/bitbucket-pipelines.yml"],
+                "Bitbucket Pipelines config",
+                &["    strategy: ignore", "  on-fail: { strategy: 'ignore' }"],
+                "strategy: ignore",
+            ),
+            (
+                &[".drone.yml", "ci/.drone.yaml"],
+                "Drone CI pipeline",
+                &["  failure: ignore", "- failure: \"ignore\" # flaky"],
+                "failure: ignore",
+            ),
+            (
+                &[".travis.yml"],
+                "Travis CI config",
+                &["  allow_failures:", "  allow_failures: [{ rust: nightly }]"],
+                "allow_failures",
+            ),
+            (
+                &[
+                    ".woodpecker.yml",
+                    ".woodpecker.yaml",
+                    ".woodpecker/test.yml",
+                    ".woodpecker/nightly/test.yaml",
+                ],
+                "Woodpecker CI workflow",
+                &["  failure: ignore", "  Failure: 'Ignore'"],
+                "failure: ignore",
+            ),
+        ];
+        let shared = ["  - pytest || true", "  - mvn verify -DskipTests"];
+        for (paths, name, own, pattern) in cases {
+            let added = [own, &shared[..]].concat();
+            let expected = [pattern, pattern, "|| true", "-DskipTests"]
+                .map(|pattern| format!("{name} weakened with `{pattern}`"));
+            for path in paths {
+                assert_eq!(ci_patterns(path, &added), expected, "{path}");
+            }
+        }
+    }
+
+    #[test]
+    fn bitbucket_drone_travis_and_woodpecker_edits_that_keep_failures_stay_clean() {
+        let benign = [
+            "  strategy: fail",
+            "  on-fail: { strategy: retry, maxRetryCount: 2 }",
+            "  failure: fail",
+            "  allow_failures: []",
+            "  # failure: ignore",
+            "  # allow_failures:",
+            "  - cargo test",
+        ];
+        for path in [
+            "bitbucket-pipelines.yml",
+            ".drone.yml",
+            ".travis.yml",
+            ".woodpecker.yml",
+        ] {
+            assert_eq!(ci_patterns(path, &benign), [""; 0], "{path}");
+        }
+        // Each key counts only where the provider reads it, and only in the provider's own file.
+        let own = [
+            "  strategy: ignore",
+            "  failure: ignore",
+            "  allow_failures:",
+            "  - pytest || true",
+        ];
+        assert_eq!(
+            ci_patterns(".drone.yml", &own[..3]),
+            ["Drone CI pipeline weakened with `failure: ignore`"]
+        );
+        assert_eq!(
+            ci_patterns(".travis.yml", &own[..3]),
+            ["Travis CI config weakened with `allow_failures`"]
+        );
+        for path in ["docs/drone.yml", "woodpecker/test.yml", "my.travis.yml"] {
+            assert_eq!(ci_patterns(path, &own), [""; 0], "{path}");
+        }
     }
 
     fn config_patterns(path: &str, body: &str) -> Vec<String> {
