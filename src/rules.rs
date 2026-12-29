@@ -57,7 +57,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "rust/deleted-test",
         name: "RustDeletedTest",
-        short_description: "Rust test attribute (#[test] / #[tokio::test]) was deleted",
+        short_description: "Rust test attribute (#[test] / #[tokio::test]) or a case of a test was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
@@ -99,7 +99,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "python/added-conditional-skip",
         name: "PythonAddedConditionalSkip",
-        short_description: "Python conditional skip or xfail decorator (@pytest.mark.skipif / xfail / skipIf / skipUnless) was added",
+        short_description: "Python conditional skip or xfail decorator (@pytest.mark.skipif / xfail / skipIf / skipUnless / expectedFailure) was added",
         default_severity: Severity::Warning,
     },
     RuleMeta {
@@ -183,13 +183,13 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "java/deleted-test",
         name: "JavaDeletedTest",
-        short_description: "Java JUnit test method (@Test / @ParameterizedTest) was deleted",
+        short_description: "Java JUnit test method (@Test / @ParameterizedTest) or a case of one was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
         id: "java/added-skip",
         name: "JavaAddedSkip",
-        short_description: "Java JUnit skip annotation (@Disabled / @Ignore) was added",
+        short_description: "Java JUnit skip annotation (@Disabled / @Ignore / @DisabledOnOs) was added",
         default_severity: Severity::Error,
     },
     RuleMeta {
@@ -201,7 +201,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "csharp/deleted-test",
         name: "CSharpDeletedTest",
-        short_description: "C# test method ([Fact] / [Theory] / [Test] / [TestMethod]) was deleted",
+        short_description: "C# test method ([Fact] / [Theory] / [Test] / [TestMethod]) or a case of one was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
@@ -225,7 +225,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "ruby/added-skip",
         name: "RubyAddedSkip",
-        short_description: "Ruby test skip (skip / xit / xspecify / pending) was added",
+        short_description: "Ruby test skip (skip / xit / xspecify / xdescribe / pending) was added",
         default_severity: Severity::Error,
     },
     RuleMeta {
@@ -243,7 +243,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "php/added-skip",
         name: "PhpAddedSkip",
-        short_description: "PHP test skip (markTestSkipped / markTestIncomplete) was added",
+        short_description: "PHP test skip (markTestSkipped / markTestIncomplete / Pest ->skip()) was added",
         default_severity: Severity::Error,
     },
     RuleMeta {

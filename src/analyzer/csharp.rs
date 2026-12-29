@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use tree_sitter::{Node, Parser};
 
+use crate::analyzer::cases::{Case, CaseKind, Cases};
 use crate::analyzer::fluent::{FluentChain, FluentChecks};
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, is_self_comparison, is_test_path, normalize_ws,
@@ -23,6 +24,8 @@ struct CsAssert {
     evidence: String,
     norm: String,
 }
+
+const DUMMY_METHOD: &str = "__tw_dummy__";
 
 fn new_parser() -> Result<Parser> {
     let mut parser = Parser::new();
@@ -47,8 +50,17 @@ fn attr_simple_name(raw: &str) -> &str {
 fn is_test_attr(name: &str) -> bool {
     matches!(
         attr_simple_name(name),
-        "Fact" | "Theory" | "Test" | "TestCase" | "TestMethod"
+        "Fact" | "Theory" | "Test" | "TestCase" | "TestMethod" | "DataTestMethod"
     )
+}
+
+fn case_kind(attr: &str) -> Option<CaseKind> {
+    match attr_simple_name(attr) {
+        "TestCase" | "InlineData" | "DataRow" => Some(CaseKind::Case),
+        "Fact" | "Test" | "TestMethod" => Some(CaseKind::PlainTest),
+        name if name.ends_with("Data") || name.ends_with("Source") => Some(CaseKind::Source),
+        _ => None,
+    }
 }
 
 fn is_skip_attr(raw: &str) -> bool {
@@ -238,14 +250,20 @@ fn cs_assert_expected_actual(node_norm: &str) -> Option<(&str, &str)> {
     Some((expected, actual))
 }
 
+#[derive(Default)]
+struct CsSideItems {
+    tests: Vec<CsItem>,
+    skips: Vec<CsItem>,
+    asserts: Vec<CsAssert>,
+    chains: Vec<FluentChain>,
+    cases: Cases,
+}
+
 fn extract_side_items(
     parser: &mut Parser,
     raw_snippet: &str,
     line_map: &[(usize, bool)],
-    tests: &mut Vec<CsItem>,
-    skips: &mut Vec<CsItem>,
-    asserts: &mut Vec<CsAssert>,
-    chains: &mut Vec<FluentChain>,
+    out: &mut CsSideItems,
 ) {
     if raw_snippet.trim().is_empty() {
         return;
@@ -263,6 +281,17 @@ fn extract_side_items(
             || t.starts_with("class ")
             || t.starts_with("namespace ")
     });
+    // A hunk may end between the attributes of a method: give them one to stand on.
+    let ends_with_attr = raw_snippet
+        .lines()
+        .rfind(|l| !l.trim().is_empty())
+        .is_some_and(|l| l.trim_start().starts_with('['));
+    let padded = format!("{raw_snippet}\nvoid {DUMMY_METHOD}() {{}}\n");
+    let raw_snippet = if ends_with_attr {
+        padded.as_str()
+    } else {
+        raw_snippet
+    };
     let (snippet, row_offset) = if has_member {
         let has_type = raw_snippet
             .lines()
@@ -296,12 +325,35 @@ fn extract_side_items(
             | "comment" => continue,
             "method_declaration" => {
                 let attrs = method_attributes(node, src);
-                let has_test = attrs.iter().any(|(_, text)| is_test_attr(text));
+                let method = node
+                    .child_by_field_name("name")
+                    .and_then(|n| n.utf8_text(src).ok())
+                    .unwrap_or_default();
+                out.cases.methods.insert(method.to_string());
+                for (attr_node, text) in &attrs {
+                    let line = touches_changed(
+                        attr_node.start_position().row,
+                        attr_node.end_position().row,
+                        line_map,
+                        row_offset,
+                    );
+                    if let (Some(kind), Some(line)) = (case_kind(text), line) {
+                        out.cases.changed.push(Case {
+                            kind,
+                            method: method.to_string(),
+                            text: text.clone(),
+                            line,
+                        });
+                    }
+                }
+                let has_test =
+                    method != DUMMY_METHOD && attrs.iter().any(|(_, text)| is_test_attr(text));
                 if has_test {
                     if let Some(name_node) = node.child_by_field_name("name") {
                         if let Ok(name) = name_node.utf8_text(src) {
                             let attr_touches = attrs.iter().any(|(attr_node, text)| {
                                 is_test_attr(text)
+                                    && case_kind(text) != Some(CaseKind::Case)
                                     && touches_changed(
                                         attr_node.start_position().row,
                                         attr_node.end_position().row,
@@ -318,21 +370,25 @@ fn extract_side_items(
                             );
                             if let Some(line_no) = name_line.or_else(|| {
                                 if attr_touches {
-                                    attrs.iter().find(|(_, text)| is_test_attr(text)).and_then(
-                                        |(attr_node, _)| {
+                                    attrs
+                                        .iter()
+                                        .filter(|(_, text)| {
+                                            is_test_attr(text)
+                                                && case_kind(text) != Some(CaseKind::Case)
+                                        })
+                                        .find_map(|(attr_node, _)| {
                                             touches_changed(
                                                 attr_node.start_position().row,
                                                 attr_node.end_position().row,
                                                 line_map,
                                                 row_offset,
                                             )
-                                        },
-                                    )
+                                        })
                                 } else {
                                     None
                                 }
                             }) {
-                                tests.push(CsItem {
+                                out.tests.push(CsItem {
                                     line: line_no,
                                     evidence: format!("[Test] void {name}(...)"),
                                     key: name.to_string(),
@@ -351,7 +407,7 @@ fn extract_side_items(
                         {
                             let skip_key =
                                 format!("{}::{}", attr_simple_name(&norm), extract_skip_arg(&norm));
-                            skips.push(CsItem {
+                            out.skips.push(CsItem {
                                 line: line_no,
                                 evidence: format!("[{norm}]"),
                                 key: skip_key,
@@ -363,7 +419,7 @@ fn extract_side_items(
             }
             "invocation_expression" => {
                 let changed_line = touches_changed(start_row, end_row, line_map, row_offset);
-                chains.extend(fluent_chain(node, src, changed_line));
+                out.chains.extend(fluent_chain(node, src, changed_line));
                 if let Some(func) = node.child_by_field_name("function") {
                     if let Ok(callee) = func.utf8_text(src) {
                         let callee = normalize_ws(callee).replace(' ', "");
@@ -373,7 +429,7 @@ fn extract_side_items(
                             {
                                 let text = node.utf8_text(src).unwrap_or(&callee);
                                 let norm = normalize_ws(text);
-                                skips.push(CsItem {
+                                out.skips.push(CsItem {
                                     line: line_no,
                                     evidence: norm.clone(),
                                     key: callee,
@@ -386,7 +442,7 @@ fn extract_side_items(
                             {
                                 let text = node.utf8_text(src).unwrap_or(&callee);
                                 let norm = normalize_ws(text);
-                                asserts.push(CsAssert {
+                                out.asserts.push(CsAssert {
                                     callee,
                                     line: line_no,
                                     evidence: norm.clone(),
@@ -413,40 +469,18 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let in_test_file = is_csharp_test_file(&path);
 
     let mut findings = Vec::new();
-    let mut rem_tests = Vec::new();
-    let mut add_tests = Vec::new();
-    let mut rem_skips = Vec::new();
-    let mut add_skips = Vec::new();
-    let mut rem_asserts = Vec::new();
-    let mut add_asserts = Vec::new();
-    let mut rem_chains = Vec::new();
-    let mut add_chains = Vec::new();
+    let mut rem = CsSideItems::default();
+    let mut add = CsSideItems::default();
 
     for hunk in &file.hunks {
         let (old_src, old_map) = build_hunk_side(&hunk.lines, LineKind::Removed, false);
         let (new_src, new_map) = build_hunk_side(&hunk.lines, LineKind::Added, false);
 
-        extract_side_items(
-            &mut parser,
-            &old_src,
-            &old_map,
-            &mut rem_tests,
-            &mut rem_skips,
-            &mut rem_asserts,
-            &mut rem_chains,
-        );
-        extract_side_items(
-            &mut parser,
-            &new_src,
-            &new_map,
-            &mut add_tests,
-            &mut add_skips,
-            &mut add_asserts,
-            &mut add_chains,
-        );
+        extract_side_items(&mut parser, &old_src, &old_map, &mut rem);
+        extract_side_items(&mut parser, &new_src, &new_map, &mut add);
     }
 
-    let (del_tests, add_tests_left) = cancel_unchanged(rem_tests, add_tests, |i| i.key.clone());
+    let (del_tests, add_tests_left) = cancel_unchanged(rem.tests, add.tests, |i| i.key.clone());
     let out_removed_tests = del_tests
         .into_iter()
         .map(|item| {
@@ -465,7 +499,19 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         .collect();
     let out_added_tests = add_tests_left.into_iter().map(|i| i.key).collect();
 
-    let (_, new_skips) = cancel_unchanged(rem_skips, add_skips, |i| i.key.clone());
+    for (case, count) in rem.cases.lost(add.cases) {
+        findings.push(Finding {
+            rule_id: "csharp/deleted-test".to_string(),
+            severity: Severity::Error,
+            language: Language::CSharp,
+            file: path.clone(),
+            line: case.line,
+            message: format!("C# test method `{}` lost {count} of its cases", case.method),
+            evidence: format!("[{}]", case.text),
+        });
+    }
+
+    let (_, new_skips) = cancel_unchanged(rem.skips, add.skips, |i| i.key.clone());
     for item in new_skips {
         findings.push(Finding {
             rule_id: "csharp/added-skip".to_string(),
@@ -478,7 +524,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         });
     }
 
-    let (rem_a_left, add_a_left) = cancel_unchanged(rem_asserts, add_asserts, |a| a.norm.clone());
+    let (rem_a_left, add_a_left) = cancel_unchanged(rem.asserts, add.asserts, |a| a.norm.clone());
     let mut added_equal_parts: Vec<(String, String, String)> = add_a_left
         .iter()
         .filter_map(|a| {
@@ -509,8 +555,8 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
             .map(|(_, _, actual)| actual.clone())
             .collect();
         findings.extend(FLUENT_CHECKS.weakened(
-            rem_chains,
-            add_chains,
+            rem.chains,
+            add.chains,
             &added_equals,
             "csharp/assertion-weakened",
             Language::CSharp,

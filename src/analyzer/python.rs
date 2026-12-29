@@ -43,10 +43,12 @@ fn is_conditional_skip_decorator(text: &str) -> bool {
             | "mark.skipif"
             | "skipIf"
             | "skipUnless"
+            | "expectedFailure"
     ) || callee.ends_with(".skipif")
         || callee.ends_with(".skipIf")
         || callee.ends_with(".skipUnless")
-        || callee.ends_with(".xfail");
+        || callee.ends_with(".xfail")
+        || callee.ends_with(".expectedFailure");
     if !is_cond_name {
         return false;
     }
@@ -87,11 +89,13 @@ fn is_skip_decorator(text: &str) -> bool {
             | "skip"
             | "skipIf"
             | "skipUnless"
+            | "expectedFailure"
     ) || callee.ends_with(".skip")
         || callee.ends_with(".skipif")
         || callee.ends_with(".skipIf")
         || callee.ends_with(".skipUnless")
         || callee.ends_with(".xfail")
+        || callee.ends_with(".expectedFailure")
 }
 
 fn is_skip_call(callee: &str) -> bool {

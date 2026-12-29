@@ -1,5 +1,6 @@
 pub mod agent_config;
 mod aliases;
+mod cases;
 pub mod ci;
 mod cpp;
 mod csharp;
