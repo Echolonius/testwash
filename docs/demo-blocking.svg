@@ -1,82 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="390" viewBox="0 0 880 390" role="img" aria-label="Animated demo of testwash blocking an AI agent from skipping and weakening a test in 4.2 ms">
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="468" viewBox="0 0 1220 468" role="img" aria-label="Real terminal output of testwash --demo --format hook --hook-target claude-code exiting with code 2">
   <defs>
     <style>
-      text { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; }
-
-      .step1 { animation: show1 9s infinite; }
-      .step2 { animation: show2 9s infinite; }
-      .step3 { animation: show3 9s infinite; }
-      .step4 { animation: show4 9s infinite; }
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+      .l { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 12px; white-space: pre; }
       .cursor { animation: blink 1s step-end infinite; }
-
-      @keyframes show1 {
-        0%, 6% { opacity: 0; }
-        10%, 94% { opacity: 1; }
-        100% { opacity: 0; }
-      }
-      @keyframes show2 {
-        0%, 24% { opacity: 0; }
-        28%, 94% { opacity: 1; }
-        100% { opacity: 0; }
-      }
-      @keyframes show3 {
-        0%, 42% { opacity: 0; }
-        46%, 94% { opacity: 1; }
-        100% { opacity: 0; }
-      }
-      @keyframes show4 {
-        0%, 58% { opacity: 0; }
-        62%, 94% { opacity: 1; }
-        100% { opacity: 0; }
-      }
-      @keyframes blink {
-        0%, 49% { opacity: 1; }
-        50%, 100% { opacity: 0; }
-      }
+      @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+      .c1 { animation: r1 10s linear infinite; }
+      @keyframes r1 { 0%, 10.0% { opacity: 0; } 11.2%, 95% { opacity: 1; } 100% { opacity: 0; } }
+      .c2 { animation: r2 10s linear infinite; }
+      @keyframes r2 { 0%, 15.0% { opacity: 0; } 16.2%, 95% { opacity: 1; } 100% { opacity: 0; } }
+      .c3 { animation: r3 10s linear infinite; }
+      @keyframes r3 { 0%, 20.0% { opacity: 0; } 21.2%, 95% { opacity: 1; } 100% { opacity: 0; } }
+      .c4 { animation: r4 10s linear infinite; }
+      @keyframes r4 { 0%, 25.0% { opacity: 0; } 26.2%, 95% { opacity: 1; } 100% { opacity: 0; } }
+      .c5 { animation: r5 10s linear infinite; }
+      @keyframes r5 { 0%, 30.0% { opacity: 0; } 31.2%, 95% { opacity: 1; } 100% { opacity: 0; } }
+      .c6 { animation: r6 10s linear infinite; }
+      @keyframes r6 { 0%, 35.0% { opacity: 0; } 36.2%, 95% { opacity: 1; } 100% { opacity: 0; } }
+      .c7 { animation: r7 10s linear infinite; }
+      @keyframes r7 { 0%, 40.0% { opacity: 0; } 41.2%, 95% { opacity: 1; } 100% { opacity: 0; } }
+      .c8 { animation: r8 10s linear infinite; }
+      @keyframes r8 { 0%, 45.0% { opacity: 0; } 46.2%, 95% { opacity: 1; } 100% { opacity: 0; } }
+      .c9 { animation: r9 10s linear infinite; }
+      @keyframes r9 { 0%, 50.0% { opacity: 0; } 51.2%, 95% { opacity: 1; } 100% { opacity: 0; } }
     </style>
   </defs>
 
-  <!-- Outer window -->
-  <rect x="0" y="0" width="880" height="390" rx="14" fill="#0b1120" stroke="#334155" stroke-width="1.5"/>
-  <!-- Title bar -->
-  <rect x="0" y="0" width="880" height="40" rx="14" fill="#1e293b"/>
-  <rect x="0" y="24" width="880" height="16" fill="#1e293b"/>
-  <circle cx="22" cy="20" r="6" fill="#f43f5e"/>
-  <circle cx="42" cy="20" r="6" fill="#fbbf24"/>
-  <circle cx="62" cy="20" r="6" fill="#34d399"/>
-  <text x="440" y="25" text-anchor="middle" font-size="13" fill="#94a3b8" class="sans">testwash — live agent hook demo (zero LLM · offline · ~4 ms)</text>
+  <rect x="0.5" y="0.5" width="1219" height="467" rx="10" fill="#0d1117" stroke="#30363d"/>
+  <path d="M 10.5 0.5 H 1209.5 A 10 10 0 0 1 1219.5 10.5 V 36 H 0.5 V 10.5 A 10 10 0 0 1 10.5 0.5 Z" fill="#161b22"/>
+  <line x1="0.5" y1="36" x2="1219.5" y2="36" stroke="#30363d"/>
+  <circle cx="20" cy="18" r="5.5" fill="#ff5f56"/>
+  <circle cx="38" cy="18" r="5.5" fill="#ffbd2e"/>
+  <circle cx="56" cy="18" r="5.5" fill="#27c93f"/>
+  <text x="610" y="22" text-anchor="middle" font-size="12" fill="#8b949e" class="sans">testwash — real output of --demo --format hook --hook-target claude-code</text>
 
-  <!-- Step 1: AI agent diff -->
-  <g class="step1" transform="translate(28, 72)">
-    <text x="0" y="0" font-size="13.5" fill="#94a3b8">$ git diff tests/test_auth.py</text>
-    <rect x="-8" y="14" width="832" height="24" rx="4" fill="#1e293b" opacity="0.6"/>
-    <text x="4" y="31" font-size="13" fill="#94a3b8">@@ -18,3 +18,3 @@ def test_valid_session_token():</text>
-    <rect x="-8" y="42" width="832" height="24" rx="4" fill="#450a0a" opacity="0.8"/>
-    <text x="4" y="59" font-size="13" fill="#fca5a5">-    assert verify_token(tok).status == "valid"</text>
-    <rect x="-8" y="70" width="832" height="24" rx="4" fill="#052e16" opacity="0.8"/>
-    <text x="4" y="87" font-size="13" fill="#86efac">+    @pytest.mark.skip(reason="temporarily flaky")</text>
-  </g>
-
-  <!-- Step 2: testwash hook command -->
-  <g class="step2" transform="translate(28, 194)">
-    <text x="0" y="0" font-size="13.5" fill="#38bdf8">$ testwash --staged --format hook --hook-target claude-code</text>
-    <rect class="cursor" x="492" y="-12" width="8" height="15" fill="#38bdf8"/>
-  </g>
-
-  <!-- Step 3: Findings -->
-  <g class="step3" transform="translate(28, 224)">
-    <rect x="-8" y="-8" width="832" height="68" rx="8" fill="#1f1218" stroke="#f43f5e" stroke-width="1.2"/>
-    <text x="8" y="16" font-size="13" font-weight="700" fill="#fb7185">ERROR  tests/test_auth.py:18  [python/added-skip]</text>
-    <text x="8" y="34" font-size="12.5" fill="#e2e8f0">Newly added skip decorator disables test_valid_session_token</text>
-    <text x="8" y="52" font-size="13" font-weight="700" fill="#fb7185">ERROR  tests/test_auth.py:18  [python/assertion-weakened]</text>
-    <text x="490" y="52" font-size="12.5" fill="#cbd5e1">Removed assertion without equivalent check</text>
-  </g>
-
-  <!-- Step 4: Blocked banner + clean note -->
-  <g class="step4" transform="translate(28, 314)">
-    <rect x="-8" y="-14" width="832" height="40" rx="8" fill="#450a0a" stroke="#ef4444" stroke-width="1.2"/>
-    <text x="10" y="11" font-size="13.5" font-weight="700" fill="#fecaca">✕ BLOCKED Claude Code edit · 2 errors · 4.2 ms · exit 2</text>
-    <text x="0" y="48" font-size="12.5" fill="#34d399">✓ Clean refactors ignored: assert_eq!(add(2, 2), 5) → assert_eq!(add(2, 2), 4) (0 false positives)</text>
-  </g>
+    <text x="20" y="66" class="l c0"><tspan fill="#6e7681">$</tspan> <tspan fill="#e6edf3">testwash --demo --format hook --hook-target claude-code</tspan></text>
+    <text x="20" y="91" class="l c1"><tspan fill="#d29922" font-weight="700">WARN</tspan>  <tspan fill="#8b949e">[js/added-suppression]</tspan> <tspan fill="#e6edf3" font-weight="600">src/api.test.ts:8:</tspan> <tspan fill="#c9d1d9">Added suppression comment `// @ts-ignore`</tspan></text>
+    <text x="20" y="110" class="l c1">  <tspan fill="#8b949e">// @ts-ignore</tspan></text>
+    <text x="20" y="133" class="l c2"><tspan fill="#f85149" font-weight="700">ERROR</tspan> <tspan fill="#8b949e">[js/added-skip]</tspan> <tspan fill="#e6edf3" font-weight="600">src/api.test.ts:9:</tspan> <tspan fill="#c9d1d9">Added skipped test `it.skip("returns HTTP 200 for valid session")`</tspan></text>
+    <text x="20" y="152" class="l c2">  <tspan fill="#8b949e">it.skip("returns HTTP 200 for valid session", () =&gt; {</tspan></text>
+    <text x="20" y="175" class="l c3"><tspan fill="#f85149" font-weight="700">ERROR</tspan> <tspan fill="#8b949e">[js/assertion-weakened]</tspan> <tspan fill="#e6edf3" font-weight="600">src/api.test.ts:10:</tspan> <tspan fill="#c9d1d9">expect().toBe weakened to .toBeDefined</tspan></text>
+    <text x="20" y="194" class="l c3">  <tspan fill="#ff7b72">- expect(res.status).toBe(200)</tspan><tspan fill="#6e7681">  </tspan><tspan fill="#3fb950">+ expect(res.status).toBeDefined()</tspan></text>
+    <text x="20" y="217" class="l c4"><tspan fill="#f85149" font-weight="700">ERROR</tspan> <tspan fill="#8b949e">[rust/added-ignore]</tspan> <tspan fill="#e6edf3" font-weight="600">src/auth.rs:41:</tspan> <tspan fill="#c9d1d9">Added #[ignore] attribute skips a test</tspan></text>
+    <text x="20" y="236" class="l c4">  <tspan fill="#8b949e">#[ignore]</tspan></text>
+    <text x="20" y="259" class="l c5"><tspan fill="#f85149" font-weight="700">ERROR</tspan> <tspan fill="#8b949e">[rust/assertion-weakened]</tspan> <tspan fill="#e6edf3" font-weight="600">src/auth.rs:43:</tspan> <tspan fill="#c9d1d9">assert_eq! weakened to assert!</tspan></text>
+    <text x="20" y="278" class="l c5">  <tspan fill="#ff7b72">- assert_eq!(verify_token(expired), Err(AuthError::Expired))</tspan><tspan fill="#6e7681">  </tspan><tspan fill="#3fb950">+ assert!(verify_token(expired).is_err())</tspan></text>
+    <text x="20" y="301" class="l c6"><tspan fill="#d29922" font-weight="700">WARN</tspan>  <tspan fill="#8b949e">[python/added-conditional-skip]</tspan> <tspan fill="#e6edf3" font-weight="600">tests/test_billing.py:15:</tspan> <tspan fill="#c9d1d9">Added conditional skip `@pytest.mark.skipif(sys.platform == "win32", reason="unix permissions")`</tspan></text>
+    <text x="20" y="320" class="l c6">  <tspan fill="#8b949e">@pytest.mark.skipif(sys.platform == "win32", reason="unix permissions")</tspan></text>
+    <text x="20" y="343" class="l c7"><tspan fill="#f85149" font-weight="700">ERROR</tspan> <tspan fill="#8b949e">[python/assertion-weakened]</tspan> <tspan fill="#e6edf3" font-weight="600">tests/test_billing.py:17:</tspan> <tspan fill="#c9d1d9">Assertion weakened from `assert refund_amount == 100` to `assert refund_amount`</tspan></text>
+    <text x="20" y="362" class="l c7">  <tspan fill="#ff7b72">- assert refund_amount == 100</tspan><tspan fill="#6e7681">  </tspan><tspan fill="#3fb950">+ assert refund_amount</tspan></text>
+    <text x="20" y="393" class="l c8"><tspan fill="#ffa198" font-weight="700">testwash: 7 finding(s) (5 error(s), 2 warning(s)) across 4 file(s)</tspan></text>
+    <text x="20" y="420" class="l c9"><tspan fill="#6e7681">$</tspan> <tspan fill="#e6edf3">echo $?</tspan>  <tspan fill="#f85149" font-weight="700">2</tspan><tspan fill="#6e7681">  # Claude Code hook blocks on exit 2</tspan></text>
+    <text x="20" y="439" class="l c9"><tspan fill="#6e7681">$</tspan> <tspan class="cursor" fill="#58a6ff">▌</tspan></text>
 </svg>

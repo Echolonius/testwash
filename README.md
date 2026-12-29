@@ -30,12 +30,9 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 *Generated locally with `testwash --demo --format html --output report.html` (zero JS, zero network requests, strict CSP `default-src 'none'`). Notice `src/math.rs` (`assert_eq!(add(2, 2), 5)` → `4`) is cleanly ignored.*
 
-<details>
-<summary><b>Animated terminal demo</b> — blocking an AI agent from skipping &amp; weakening a test in 4.2 ms</summary>
+![Real terminal output of testwash --demo --format hook --hook-target claude-code exiting 2](docs/demo-blocking.svg)
 
-![Animated demo of testwash blocking an AI agent from skipping and weakening a test](docs/demo-blocking.svg)
-
-</details>
+*Actual stdout of `testwash --demo --format hook --hook-target claude-code` (`exit 2` blocks the agent edit; `src/math.rs` `assert_eq!(add(2, 2), 5)` → `4` stays clean).*
 
 **Jump to:** [Quickstart](#30-second-quickstart) · [Benchmarks](#reproducible-benchmarks) · [Why testwash](#why-testwash-vs-alternatives) · [Integrations](#github-action--integrations) · [Formats](#output-formats--schemas) · [Rules (64)](#rules-64) · [Config](#customization-testwashtoml) · [Agent Hooks](#for-ai-coding-agents)
 
