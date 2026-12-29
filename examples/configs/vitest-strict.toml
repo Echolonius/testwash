@@ -1,0 +1,24 @@
+# Strict starter policy for Vitest / TypeScript repositories.
+# Copy to `testwash.toml` at your repository root and verify with:
+#   testwash --config testwash.toml --list-rules
+
+profile = "strict"
+fail_on = "error"
+allow_inline_comments = false
+
+ignore = [
+  "node_modules/**",
+  "dist/**",
+  "coverage/**",
+  ".next/**",
+]
+
+[rules]
+"js/deleted-test" = "error"
+"js/added-skip" = "error"
+"js/added-todo" = "error"
+"js/assertion-weakened" = "error"
+"deep/dead-guard-or-swallow" = "error"
+"ci/workflow-weakened" = "error"
+"diff/hidden-unicode" = "error"
+"diff/policy-weakened" = "error"

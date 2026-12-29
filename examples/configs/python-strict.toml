@@ -1,0 +1,27 @@
+# Strict starter policy for Python (pytest + ruff) repositories.
+# Copy to `testwash.toml` at your repository root and verify with:
+#   testwash --config testwash.toml --list-rules
+
+profile = "strict"
+fail_on = "error"
+allow_inline_comments = false
+
+ignore = [
+  ".venv/**",
+  "venv/**",
+  "__pycache__/**",
+  ".pytest_cache/**",
+  ".ruff_cache/**",
+  "dist/**",
+]
+
+[rules]
+"python/deleted-test" = "error"
+"python/added-skip" = "error"
+"python/added-conditional-skip" = "error"
+"python/assertion-weakened" = "error"
+"python/broad-except" = "error"
+"python/added-suppression" = "error"
+"ci/workflow-weakened" = "error"
+"diff/hidden-unicode" = "error"
+"diff/policy-weakened" = "error"

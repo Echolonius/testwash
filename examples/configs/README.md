@@ -14,6 +14,9 @@ Pick the starter closest to your repository and copy it to `./testwash.toml`:
 | Bazel multi-language monorepo | [`bazel-monorepo.toml`](bazel-monorepo.toml) | Guards `BUILD`/`BUILD.bazel` `manual` tags, GoogleTest skips, and ignores `bazel-*` outputs |
 | Go + gRPC / Bazel service | [`go-grpc-bazel.toml`](go-grpc-bazel.toml) | Strict Go `*_test.go` & Bazel `BUILD` rules; ignores `bazel-*` and generated `*.pb.go` stubs |
 | Gemini CLI + Cloud Build repo | [`gemini-cloudbuild.toml`](gemini-cloudbuild.toml) | `strict` profile + opt-in `agent/*` rules for `.gemini/settings.json` & `GEMINI.md` |
+| Strict Vitest / TypeScript repo | [`vitest-strict.toml`](vitest-strict.toml) | `strict` profile for `js/*` skips, todos, assertion weakenings, and dead guards |
+| Strict Python (pytest + ruff) repo | [`python-strict.toml`](python-strict.toml) | `strict` profile for `python/*` skips, broad excepts, and `# noqa` suppressions |
+| Turborepo monorepo | [`turborepo.toml`](turborepo.toml) | `standard` profile ignoring `.turbo/**` and workspace build/coverage outputs |
 
 ```sh
 # Example: adopt the eval-harness preset
