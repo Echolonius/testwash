@@ -98,3 +98,77 @@ impl Baseline {
         (active, baselined)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Language, Severity};
+
+    fn make_finding(rule_id: &str, file: &str, line: usize, evidence: &str) -> Finding {
+        Finding {
+            rule_id: rule_id.to_string(),
+            severity: Severity::Error,
+            language: Language::Rust,
+            file: file.to_string(),
+            line,
+            message: "msg".to_string(),
+            evidence: evidence.to_string(),
+        }
+    }
+
+    #[test]
+    fn baseline_matches_moved_lines_and_normalizes_paths_and_whitespace() {
+        let base_findings = vec![make_finding(
+            "rust/added-ignore",
+            r".\tests\auth.rs",
+            10,
+            "#[ignore]   fn  old_test()",
+        )];
+        let baseline = Baseline::from_findings(&base_findings);
+        let moved = vec![make_finding(
+            "rust/added-ignore",
+            "tests/auth.rs",
+            42,
+            "#[ignore] fn old_test()",
+        )];
+        let (active, baselined) = baseline.filter_findings(moved);
+        assert!(
+            active.is_empty(),
+            "expected moved finding to match baseline"
+        );
+        assert_eq!(baselined, 1);
+    }
+
+    #[test]
+    fn baseline_uses_multiset_matching_for_duplicates() {
+        let f = make_finding("rust/added-ignore", "tests/a.rs", 1, "#[ignore]");
+        let baseline = Baseline::from_findings(std::slice::from_ref(&f));
+        let (active, baselined) = baseline.filter_findings(vec![
+            f.clone(),
+            make_finding("rust/added-ignore", "tests/a.rs", 20, "#[ignore]"),
+        ]);
+        assert_eq!(baselined, 1);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].line, 20);
+    }
+
+    #[test]
+    fn baseline_roundtrips_json_deterministically_and_rejects_bad_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("baseline.json");
+        let findings = vec![
+            make_finding("b/rule", "b.rs", 2, "e2"),
+            make_finding("a/rule", "a.rs", 1, "e1"),
+        ];
+        let baseline = Baseline::from_findings(&findings);
+        let json = baseline.to_json_pretty().unwrap();
+        fs::write(&path, &json).unwrap();
+        let loaded = Baseline::from_file(&path).unwrap();
+        assert_eq!(loaded, baseline);
+        assert_eq!(loaded.entries[0].rule_id, "a/rule");
+
+        fs::write(&path, r#"{"version": 99, "entries": []}"#).unwrap();
+        let err = Baseline::from_file(&path).unwrap_err().to_string();
+        assert!(err.contains("unsupported baseline version 99"), "{err}");
+    }
+}

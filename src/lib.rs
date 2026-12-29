@@ -209,7 +209,8 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
         if file.is_deleted && is_test_path(path) && Language::from_path(path).is_none() {
             let lower = path.to_ascii_lowercase();
             let is_known_unsupported_test_ext = [
-                ".dart", ".swift", ".kt", ".kts", ".m", ".mm", ".scala", ".ex", ".exs",
+                ".dart", ".swift", ".kt", ".kts", ".m", ".mm", ".scala", ".ex", ".exs", ".zig",
+                ".lua", ".hs", ".r", ".t",
             ]
             .iter()
             .any(|ext| lower.ends_with(ext));
@@ -229,14 +230,36 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let lower = path.to_ascii_lowercase();
             let is_kt = lower.ends_with(".kt") || lower.ends_with(".kts");
             let is_swift = lower.ends_with(".swift");
-            if is_kt || is_swift {
+            let is_dart = lower.ends_with(".dart");
+            let is_scala = lower.ends_with(".scala");
+            let is_elixir = lower.ends_with(".ex") || lower.ends_with(".exs");
+            let is_zig = lower.ends_with(".zig");
+            let is_lua = lower.ends_with(".lua");
+            let is_r = lower.ends_with(".r");
+            let is_hs = lower.ends_with(".hs");
+            let is_perl = lower.ends_with(".t") || lower.ends_with(".pl");
+            if is_kt
+                || is_swift
+                || is_dart
+                || is_scala
+                || is_elixir
+                || is_zig
+                || is_lua
+                || is_r
+                || is_hs
+                || is_perl
+            {
                 for hunk in &file.hunks {
                     for dl in &hunk.lines {
                         if dl.kind != LineKind::Added {
                             continue;
                         }
                         let trimmed = dl.content.trim();
-                        if trimmed.starts_with("//") || trimmed.starts_with("/*") {
+                        if trimmed.starts_with("//")
+                            || trimmed.starts_with("/*")
+                            || ((is_elixir || is_r || is_perl) && trimmed.starts_with('#'))
+                            || ((is_lua || is_hs) && trimmed.starts_with("--"))
+                        {
                             continue;
                         }
                         let matched = (is_kt
@@ -245,7 +268,35 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                                 && (trimmed.contains("XCTSkip(")
                                     || trimmed.contains("XCTSkipIf(")
                                     || trimmed.contains("XCTSkipUnless(")
-                                    || trimmed.contains("withKnownIssue(")));
+                                    || trimmed.contains("withKnownIssue(")))
+                            || (is_dart
+                                && (trimmed.contains("skip: true")
+                                    || trimmed.contains("skip: '")
+                                    || trimmed.contains("skip: \"")))
+                            || (is_scala
+                                && (trimmed.contains("@Ignore")
+                                    || trimmed.starts_with("ignore(")
+                                    || trimmed == "pending"))
+                            || (is_elixir
+                                && (trimmed.contains("@tag :skip")
+                                    || trimmed.contains("@tag skip:")))
+                            || (is_zig && trimmed.contains("error.SkipZigTest"))
+                            || (is_lua
+                                && (trimmed.starts_with("pending(")
+                                    || trimmed.contains("it.skip(")
+                                    || trimmed.contains("describe.skip(")))
+                            || (is_r
+                                && (trimmed.starts_with("skip(")
+                                    || trimmed.starts_with("skip_if(")
+                                    || trimmed.starts_with("skip_if_not(")
+                                    || trimmed.starts_with("skip_on_")))
+                            || (is_hs
+                                && (trimmed == "pending" || trimmed.starts_with("pendingWith ")))
+                            || (is_perl
+                                && (trimmed.contains("plan skip_all")
+                                    || trimmed.starts_with("skip(")
+                                    || trimmed.starts_with("skip ")
+                                    || trimmed.starts_with("TODO:")));
                         if matched {
                             out.push(Finding {
                                 rule_id: "diff/added-skip".to_string(),
@@ -889,5 +940,82 @@ index 1111111..2222222 100644\n\
             "clean UTF-8 must not trigger hidden-unicode: {:?}",
             report.findings
         );
+    }
+
+    #[test]
+    fn dart_skip_parameter_heuristics_flag_added_skips_and_ignore_comments() {
+        let diff = "\
+diff --git a/test/widget_test.dart b/test/widget_test.dart
+index 1111111..2222222 100644
+--- a/test/widget_test.dart
++++ b/test/widget_test.dart
+@@ -1,4 +1,6 @@
+ testWidgets('renders button', (tester) async {
+   expect(find.text('OK'), findsOneWidget);
+-}, );
++}, skip: true);
++// skip: 'commented out'
++test('flaky case', () {}, skip: 'waiting for fix');
+";
+        let report = analyze_diff(diff).expect("analysis succeeds");
+        let skips: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/added-skip")
+            .collect();
+        assert_eq!(
+            skips.len(),
+            2,
+            "expected 2 dart skips: {:?}",
+            report.findings
+        );
+    }
+
+    #[test]
+    fn polyglot_skip_heuristics_cover_perl_haskell_r_lua_zig_scala_and_elixir() {
+        let diff = "\
+diff --git a/t/auth.t b/t/auth.t
+--- a/t/auth.t
++++ b/t/auth.t
+@@ -1,1 +1,2 @@
++plan skip_all => 'flaky';
+diff --git a/test/AuthSpec.hs b/test/AuthSpec.hs
+--- a/test/AuthSpec.hs
++++ b/test/AuthSpec.hs
+@@ -1,1 +1,2 @@
++    pendingWith \"waiting\"
+diff --git a/tests/testthat/test-auth.R b/tests/testthat/test-auth.R
+--- a/tests/testthat/test-auth.R
++++ b/tests/testthat/test-auth.R
+@@ -1,1 +1,2 @@
++  skip_if(TRUE, \"flaky\")
+diff --git a/spec/auth_spec.lua b/spec/auth_spec.lua
+--- a/spec/auth_spec.lua
++++ b/spec/auth_spec.lua
+@@ -1,1 +1,2 @@
++  pending(\"todo\")
+diff --git a/src/auth_test.zig b/src/auth_test.zig
+--- a/src/auth_test.zig
++++ b/src/auth_test.zig
+@@ -1,1 +1,2 @@
++    return error.SkipZigTest;
+diff --git a/src/test/scala/AuthSpec.scala b/src/test/scala/AuthSpec.scala
+--- a/src/test/scala/AuthSpec.scala
++++ b/src/test/scala/AuthSpec.scala
+@@ -1,1 +1,2 @@
++  ignore(\"flaky\") {}
+diff --git a/test/auth_test.exs b/test/auth_test.exs
+--- a/test/auth_test.exs
++++ b/test/auth_test.exs
+@@ -1,1 +1,2 @@
++  @tag :skip
+";
+        let report = analyze_diff(diff).expect("analysis succeeds");
+        let skips: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/added-skip")
+            .collect();
+        assert_eq!(skips.len(), 7, "expected 7 skips: {:?}", report.findings);
     }
 }

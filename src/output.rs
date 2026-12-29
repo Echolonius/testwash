@@ -1119,4 +1119,59 @@ mod tests {
         assert!(aider.stderr.is_empty());
         assert!(aider.stdout.contains(tricky_msg));
     }
+
+    #[test]
+    fn sarif_and_json_outputs_contain_all_required_fields() {
+        use super::{render, OutputFormat};
+        use crate::model::{Report, Summary};
+
+        let findings = vec![Finding {
+            rule_id: "rust/deleted-test".into(),
+            severity: Severity::Error,
+            language: Language::Rust,
+            file: "tests/core.rs".into(),
+            line: 9,
+            message: "Deleted Rust test `it_works`".into(),
+            evidence: "fn it_works() {}".into(),
+        }];
+        let report = Report {
+            version: "0.21.0".into(),
+            summary: Summary::from_findings(&findings, 1),
+            findings,
+        };
+
+        let json_str = render(&report, OutputFormat::Json).unwrap();
+        let j: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+        for key in ["version", "summary", "findings"] {
+            assert!(j.get(key).is_some(), "json missing {key}");
+        }
+        for key in [
+            "files_scanned",
+            "total",
+            "errors",
+            "warnings",
+            "suppressed",
+            "baselined",
+        ] {
+            assert!(j["summary"].get(key).is_some(), "summary missing {key}");
+        }
+
+        let sarif_str = render(&report, OutputFormat::Sarif).unwrap();
+        let s: serde_json::Value = serde_json::from_str(&sarif_str).unwrap();
+        assert_eq!(
+            s["$schema"],
+            "https://json.schemastore.org/sarif-2.1.0.json"
+        );
+        assert_eq!(s["version"], "2.1.0");
+        let run = &s["runs"][0];
+        let driver = &run["tool"]["driver"];
+        for key in ["name", "version", "informationUri", "rules"] {
+            assert!(driver.get(key).is_some(), "driver missing {key}");
+        }
+        for rule in driver["rules"].as_array().unwrap() {
+            for key in ["id", "name", "shortDescription", "defaultConfiguration"] {
+                assert!(rule.get(key).is_some(), "rule missing {key}: {rule}");
+            }
+        }
+    }
 }

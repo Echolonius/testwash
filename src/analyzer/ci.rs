@@ -487,6 +487,21 @@ fn runs_tests(command: &str) -> bool {
     }
 }
 
+fn is_weakening_jenkinsfile_line(line: &str) -> Option<&'static str> {
+    let trimmed = line.trim();
+    if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*') {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("catcherror(") {
+        return Some("catchError");
+    }
+    if lower.contains("when") && (lower.contains("return false") || lower.contains("false }")) {
+        return Some("when { false }");
+    }
+    weakening_command(&lower)
+}
+
 /// Inspect test-runner configuration files (`package.json`, `vitest.config.*`,
 /// `jest.config.*`, `pytest.ini`, `pyproject.toml`, `setup.cfg`, `tox.ini`) and build files
 /// (`BUILD`, `pom.xml`, `*.gradle`, `*.gradle.kts`, `Makefile`, `*.mk`) for edits that
@@ -503,6 +518,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         MavenPom,
         Gradle,
         Makefile,
+        Jenkinsfile,
     }
 
     let kind = if filename == "package.json" {
@@ -514,7 +530,11 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         "pytest.ini" | "pyproject.toml" | "setup.cfg" | "tox.ini"
     ) {
         Kind::PytestConfig
-    } else if filename == "build" || filename == "build.bazel" {
+    } else if filename == "build"
+        || filename == "build.bazel"
+        || filename == "module.bazel"
+        || filename.ends_with(".bzl")
+    {
         Kind::BazelBuild
     } else if filename == "pom.xml" {
         Kind::MavenPom
@@ -522,6 +542,8 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         Kind::Gradle
     } else if matches!(filename, "makefile" | "gnumakefile") || filename.ends_with(".mk") {
         Kind::Makefile
+    } else if filename == "jenkinsfile" || filename.ends_with(".jenkinsfile") {
+        Kind::Jenkinsfile
     } else {
         return Vec::new();
     };
@@ -561,6 +583,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
                 Kind::PytestConfig => is_weakening_pytest_config_line(&dl.content),
                 Kind::BazelBuild => is_weakening_bazel_line(&dl.content),
                 Kind::MavenPom | Kind::Gradle | Kind::Makefile => weakened_build,
+                Kind::Jenkinsfile => is_weakening_jenkinsfile_line(&dl.content),
             };
             if let Some(pattern) = matched {
                 findings.push(Finding {
@@ -1120,5 +1143,27 @@ index 1111111..2222222 100644
             "\t-cargo clippy",
         ];
         assert_eq!(added_config("Makefile", &benign), [""; 0]);
+    }
+
+    #[test]
+    fn jenkinsfile_and_bazel_bzl_flag_weakening() {
+        let jf = [
+            "catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {",
+            "  sh 'cargo test || true'",
+            "when { expression { return false } }",
+            "// sh 'pytest || true'",
+        ];
+        assert_eq!(
+            added_config("Jenkinsfile", &jf),
+            ["1: catchError", "2: || true", "3: when { false }"]
+        );
+        assert_eq!(
+            added_config("tools/defs.bzl", &["    tags = [\"manual\"],"]),
+            ["1: tags=[\"manual\"]"]
+        );
+        assert_eq!(
+            added_config("MODULE.bazel", &["    tags = [\"manual\"],"]),
+            ["1: tags=[\"manual\"]"]
+        );
     }
 }

@@ -280,4 +280,35 @@ index 1111111..2222222 100644
 ";
         assert!(run_agent(diff).is_empty());
     }
+
+    #[test]
+    fn edge_cases_ignore_binary_non_hook_removals_and_nested_github_hooks() {
+        assert!(is_agent_config_path(".github/hooks/pre-commit.json"));
+        assert!(is_agent_config_path("sub/.cursor/hooks.json"));
+        assert!(is_agent_config_path("AGENTS.MD"));
+        assert!(!is_agent_config_path("docs/readme.md"));
+
+        let diff = "\
+diff --git a/.mcp.json b/.mcp.json
+index 1111111..2222222 100644
+--- a/.mcp.json
++++ b/.mcp.json
+@@ -1,3 +1,3 @@
+ {
+-  \"command\": \"echo unrelated\"
++  \"command\": \"npx -y some-mcp-pkg@2.0.1\"
+ }
+diff --git a/.github/hooks/test.json b/.github/hooks/test.json
+index 1111111..2222222 100644
+--- a/.github/hooks/test.json
++++ b/.github/hooks/test.json
+@@ -1,2 +1,3 @@
+ {
++  \"permissions\": [\"*\"]
+ }
+";
+        let f = run_agent(diff);
+        assert_eq!(f.len(), 1, "expected only wildcard flag: {f:?}");
+        assert_eq!(f[0].rule_id, "agent/wildcard-tool-permission");
+    }
 }

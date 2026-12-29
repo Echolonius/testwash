@@ -1056,4 +1056,28 @@ index 1111111..2222222 100644
             assert!(hits.is_empty(), "{path}: {guard}: {hits:?}");
         }
     }
+
+    #[test]
+    fn dead_guard_or_swallow_catches_multiline_empty_catch_in_java_csharp_and_php() {
+        for (path, body) in [
+            (
+                "src/test/java/AuthTest.java",
+                "    try {\n      assertEquals(1, check());\n    } catch (Exception e) {\n\n    }",
+            ),
+            (
+                "tests/AuthTests.cs",
+                "    try {\n      Assert.Equal(1, Check());\n    } catch (Exception) {\n      // ignored\n    }",
+            ),
+            (
+                "tests/AuthTest.php",
+                "    try {\n      $this->assertSame(1, check());\n    } catch (\\Throwable $e) {\n      /* swallow */\n    }",
+            ),
+        ] {
+            let hits = dead_guard_or_swallow_hits(path, body);
+            assert!(
+                !hits.is_empty(),
+                "expected empty/comment-only catch hit for {path}: {body}"
+            );
+        }
+    }
 }

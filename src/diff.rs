@@ -155,11 +155,15 @@ pub fn is_test_config_path(path: &str) -> bool {
             | "pom.xml"
             | "makefile"
             | "gnumakefile"
+            | "module.bazel"
+            | "jenkinsfile"
     ) || filename.starts_with("vitest.config.")
         || filename.starts_with("jest.config.")
         || filename.ends_with(".gradle")
         || filename.ends_with(".gradle.kts")
         || filename.ends_with(".mk")
+        || filename.ends_with(".bzl")
+        || filename.ends_with(".jenkinsfile")
 }
 
 pub fn is_snapshot_path(path: &str) -> bool {
@@ -217,9 +221,14 @@ fn should_skip_path(path: &str) -> bool {
     if in_build_or_dist && !is_test_path(path) {
         return true;
     }
-    let is_kt_or_swift_test = is_test_path(path)
-        && (lower.ends_with(".kt") || lower.ends_with(".kts") || lower.ends_with(".swift"));
-    if is_kt_or_swift_test {
+    let is_heuristic_test = is_test_path(path)
+        && [
+            ".kt", ".kts", ".swift", ".dart", ".scala", ".ex", ".exs", ".zig", ".lua", ".r", ".hs",
+            ".t", ".pl",
+        ]
+        .iter()
+        .any(|ext| lower.ends_with(ext));
+    if is_heuristic_test {
         return false;
     }
     Language::from_path(path).is_none()

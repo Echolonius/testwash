@@ -459,4 +459,38 @@ index 1111111..2222222 100644
         let res = analyze(&files[0]).unwrap();
         assert!(res.findings.is_empty(), "got findings: {:?}", res.findings);
     }
+
+    #[test]
+    fn catches_test_main_and_subtest_skips_and_preserves_benign_subtests() {
+        let diff = "\
+diff --git a/pkg/service_test.go b/pkg/service_test.go
+index 1111111..2222222 100644
+--- a/pkg/service_test.go
++++ b/pkg/service_test.go
+@@ -1,8 +1,13 @@
+ package pkg
+ func TestMain(m *testing.M) {
++    if true {
++        return
++    }
++    _ = m
+ }
+ func TestService(t *testing.T) {
+     t.Run(\"sub\", func(t *testing.T) {
++        t.Skip(\"flaky\")
+     })
++    t.Run(\"kept\", func(t *testing.T) {
++        t.Helper()
++    })
+ }
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        let skips: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "go/added-skip")
+            .collect();
+        assert_eq!(skips.len(), 1, "expected 1 subtest skip: {skips:?}");
+    }
 }

@@ -204,11 +204,18 @@ mod tests {
 
     #[test]
     fn refuses_option_like_git_revisions() {
-        let err_base = run_verify("--exec=echo", "HEAD", "echo ok", true).unwrap_err();
-        assert!(err_base.to_string().contains("must not start with `-`"));
-
-        let err_head = run_verify("HEAD", "-n", "echo ok", true).unwrap_err();
-        assert!(err_head.to_string().contains("must not start with `-`"));
+        for (base, head) in [
+            ("--exec=echo", "HEAD"),
+            ("-c", "HEAD"),
+            ("HEAD", "-n"),
+            ("HEAD", "--upload-pack=sh"),
+        ] {
+            let err = run_verify(base, head, "echo ok", true).unwrap_err();
+            assert!(
+                err.to_string().contains("must not start with `-`"),
+                "({base}, {head}): {err}"
+            );
+        }
     }
 
     #[test]

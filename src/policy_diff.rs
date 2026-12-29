@@ -759,4 +759,64 @@ index 1111111..2222222 100644
 ";
         assert_eq!(run(deleting).len(), 1);
     }
+
+    #[test]
+    fn deterministic_fuzz_corpus_never_panics_and_preserves_invariants() {
+        let mut state: u64 = 0x5EED_CAFE_1234_5678;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let lines = [
+            "profile = \"strict\"",
+            "profile = \"standard\"",
+            "profile = \"fast\"",
+            "fail_on = \"never\"",
+            "fail_on = \"warning\"",
+            "allow_inline_comments = true",
+            "allow_inline_comments = false",
+            "max_errors = 0",
+            "max_errors = 999",
+            "max_warnings = 1_000",
+            "ignore = [",
+            "  \"legacy/**\",",
+            "]",
+            "[languages]",
+            "rust = false",
+            "[rules]",
+            "\"python/broad-except\" = \"off\"",
+            "languages.go = false",
+            "# comment line",
+            "",
+            "malformed = [[[",
+        ];
+        for i in 0..120 {
+            let mut diff = String::from(
+                "diff --git a/testwash.toml b/testwash.toml\n--- a/testwash.toml\n+++ b/testwash.toml\n@@ -1,4 +1,4 @@\n",
+            );
+            let n = (next() % 8) + 1;
+            for _ in 0..n {
+                let prefix = match next() % 3 {
+                    0 => '+',
+                    1 => '-',
+                    _ => ' ',
+                };
+                let line = lines[(next() as usize) % lines.len()];
+                diff.push(prefix);
+                diff.push_str(line);
+                diff.push('\n');
+            }
+            let findings = run(&diff);
+            for f in findings {
+                assert!(
+                    f.rule_id == "diff/policy-weakened" || f.rule_id == "diff/policy-modified",
+                    "iter {i}: unexpected rule {}",
+                    f.rule_id
+                );
+                assert!(!f.message.is_empty(), "iter {i}: empty message");
+            }
+        }
+    }
 }
