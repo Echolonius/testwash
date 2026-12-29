@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Bitbucket Pipelines, Drone, Travis CI and Woodpecker (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now scans `bitbucket-pipelines.yml` (`on-fail` with `strategy: ignore`) (#162), `.drone.yml` (`failure: ignore`) (#163), `.travis.yml` (`allow_failures`) (#164) and `.woodpecker.yml` / `.woodpecker/*.yml` (`failure: ignore`) (#165), each also for `|| true` and the other shell bypasses. `diff/hidden-unicode` covers these files too.
+
 ## [0.22.0] - 2026-12-29
 
 ### Added
