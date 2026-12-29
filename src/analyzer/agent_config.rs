@@ -9,6 +9,7 @@ pub fn is_agent_config_path(path: &str) -> bool {
         ".mcp.json" | "mcp.json" | "server.json" | "hooks.json" | "agents.md" | "claude.md"
     ) || norm.ends_with(".claude/settings.json")
         || norm.ends_with(".codex/hooks.json")
+        || norm.ends_with(".codex/config.toml")
         || norm.ends_with(".cursor/hooks.json")
         || norm.contains(".github/hooks/")
 }
@@ -26,7 +27,7 @@ fn is_unpinned_mcp_line(line: &str) -> bool {
     if let Some(idx) = trimmed.find("npx").or_else(|| trimmed.find("uvx")) {
         let rest = trimmed[idx + 3..].trim_start();
         let pkg = rest
-            .split(|c: char| c.is_whitespace() || c == '"' || c == '\'')
+            .split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ',' || c == ']')
             .find(|s| !s.is_empty() && !s.starts_with('-'))
             .unwrap_or("");
         let lower = pkg.to_ascii_lowercase();
@@ -48,6 +49,10 @@ fn is_wildcard_permission_line(line: &str) -> bool {
         || lower.contains("\"autoapprove\":[\"*\"]")
         || lower.contains("\"bash(*)\"")
         || lower.contains("bash(*)")
+        || lower.contains("approval_policy=\"never\"")
+        || lower.contains("approval_policy='never'")
+        || lower.contains("sandbox_mode=\"danger-full-access\"")
+        || lower.contains("sandbox_mode='danger-full-access'")
 }
 
 /// Analyze unified diffs of agent/MCP config files (opt-in `agent/*` rules, off by default).
@@ -175,5 +180,31 @@ index 1111111..2222222 100644
 +  \"allow\": [\"*\"]
 ";
         assert!(run_agent(diff).is_empty());
+    }
+
+    #[test]
+    fn codex_config_toml_flags_bypass_settings_and_keeps_safe_defaults_clean() {
+        let diff = "\
+diff --git a/.codex/config.toml b/.codex/config.toml
+index 1111111..2222222 100644
+--- a/.codex/config.toml
++++ b/.codex/config.toml
+@@ -1,2 +1,7 @@
++approval_policy = \"never\"
++sandbox_mode = \"danger-full-access\"
++args = [\"npx\", \"-y\", \"some-mcp-server\"]
++approval_policy = \"on-request\"
++sandbox_mode = \"workspace-write\"
+";
+        let f = run_agent(diff);
+        let wildcards: Vec<_> = f
+            .iter()
+            .filter(|x| x.rule_id == "agent/wildcard-tool-permission")
+            .collect();
+        assert_eq!(wildcards.len(), 2, "expected 2 bypass flags: {f:?}");
+        assert!(
+            f.iter().any(|x| x.rule_id == "agent/unpinned-mcp-package"),
+            "expected unpinned mcp flag: {f:?}"
+        );
     }
 }
