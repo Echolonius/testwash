@@ -84,6 +84,19 @@ cargo run -- --print-default-config
 
 ---
 
+## Distribution & Identity Scope
+
+`testwash` intentionally publishes releases **only through GitHub-native, OIDC-authenticated channels**:
+
+- **GitHub Releases** (`SHA256SUMS.txt` + signed Sigstore/GitHub build provenance attestations)
+- **Composite GitHub Action** (`Echolonius/testwash`)
+- **Homebrew formula** ([`Formula/testwash.rb`](Formula/testwash.rb))
+- **MCP Registry metadata** ([`server.json`](server.json), authenticated via GitHub OIDC)
+
+Third-party package registries that require attaching an external, deliverable personal email address to maintainer accounts (such as **npm** and **PyPI**) are **intentionally not used** for automated publishing. This reduces supply-chain surface area, avoids third-party credential/token sprawl, and keeps personal contact metadata out of public package metadata. Source wrappers under `wrappers/` remain available in the repository for anyone who prefers building or vendoring locally.
+
+---
+
 ## Known Limitations (Honest Scope)
 
 - `testwash` is a **static diff guardrail**, not a test runner or security scanner. It does not execute your tests or prove runtime correctness.

@@ -82,6 +82,8 @@ Grab the latest archive and `SHA256SUMS.txt` from [GitHub Releases](https://gith
 gh attestation verify testwash-linux-x86_64.tar.gz --owner Echolonius
 ```
 
+*Distribution note:* Official binaries are published exclusively through GitHub-native channels (Releases, GitHub Action, Homebrew formula, and OIDC-verified MCP metadata). Third-party registries requiring personal email metadata (npm/PyPI) are intentionally omitted—see [`TRANSPARENCY.md`](TRANSPARENCY.md#distribution--identity-scope).
+
 **Uninstall cleanly:**
 - Downloaded binary: delete the `testwash` file (and optional `testwash.toml`).
 - Cargo: `cargo uninstall testwash`
