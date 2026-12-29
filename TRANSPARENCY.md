@@ -93,7 +93,13 @@ cargo run -- --print-default-config
 - **Homebrew formula** ([`Formula/testwash.rb`](Formula/testwash.rb))
 - **MCP Registry metadata** ([`server.json`](server.json), authenticated via GitHub OIDC)
 
-Third-party package registries that require attaching an external, deliverable personal email address to maintainer accounts (such as **npm** and **PyPI**) are **intentionally not used** for automated publishing. This reduces supply-chain surface area, avoids third-party credential/token sprawl, and keeps personal contact metadata out of public package metadata. Source wrappers under `wrappers/` remain available in the repository for anyone who prefers building or vendoring locally.
+Third-party package registries that require attaching an external, deliverable personal email address to maintainer accounts (such as **npm** and **PyPI**) are **intentionally not used** for automated publishing. Keeping release distribution pinned to a single, auditable, OIDC-verified root of trust:
+
+- **Eliminates long-lived third-party publish tokens** (reducing account-takeover and secret-sprawl risk for a security/integrity gate).
+- **Reduces identity-linked supply-chain surface** (keeps personal email metadata out of public third-party registries and package tarballs).
+- **Aligns with verifiable AI-assisted development** (every official binary is reproducible from this repository, paired with `SHA256SUMS.txt`, and verifiable via `gh attestation verify`).
+
+Source wrappers under `wrappers/` remain available in the repository for anyone who prefers building or vendoring locally.
 
 ---
 
