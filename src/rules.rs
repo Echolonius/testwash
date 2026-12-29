@@ -253,6 +253,24 @@ pub const RULES: &[RuleMeta] = &[
         default_severity: Severity::Error,
     },
     RuleMeta {
+        id: "kotlin/deleted-test",
+        name: "KotlinDeletedTest",
+        short_description: "Kotlin JUnit test method (@Test / @ParameterizedTest / @RepeatedTest / @TestFactory / @TestTemplate) was deleted",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
+        id: "kotlin/added-skip",
+        name: "KotlinAddedSkip",
+        short_description: "Kotlin test skip (@Ignore / @Disabled) was added",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
+        id: "kotlin/assertion-weakened",
+        name: "KotlinAssertionWeakened",
+        short_description: "Kotlin test assertion (assertEquals / assertTrue / assertThat / etc.) was removed",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
         id: "ci/workflow-weakened",
         name: "CiWorkflowWeakened",
         short_description: "CI config added a setting or command that lets tests fail or be skipped (e.g., continue-on-error: true, || true)",
@@ -400,8 +418,8 @@ mod tests {
     #[test]
     fn rule_registry_invariants_hold() {
         let valid_prefixes = [
-            "rust", "python", "js", "go", "java", "csharp", "ruby", "php", "cpp", "ci", "deep",
-            "diff", "agent",
+            "rust", "python", "js", "go", "java", "csharp", "ruby", "php", "cpp", "kotlin", "ci",
+            "deep", "diff", "agent",
         ];
         let mut ids = HashSet::new();
         let mut names = HashSet::new();

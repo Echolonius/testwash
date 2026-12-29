@@ -123,6 +123,7 @@ pub struct LanguageConfig {
     pub ruby: Option<bool>,
     pub php: Option<bool>,
     pub cpp: Option<bool>,
+    pub kotlin: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,6 +273,7 @@ impl Config {
             Language::Ruby => self.languages.ruby.unwrap_or(true),
             Language::Php => self.languages.php.unwrap_or(true),
             Language::Cpp => self.languages.cpp.unwrap_or(true),
+            Language::Kotlin => self.languages.kotlin.unwrap_or(true),
             Language::Yaml => true,
         }
     }
@@ -300,6 +302,7 @@ impl Config {
                 "ruby" => self.languages.ruby == Some(false),
                 "php" => self.languages.php == Some(false),
                 "cpp" => self.languages.cpp == Some(false),
+                "kotlin" => self.languages.kotlin == Some(false),
                 _ => false,
             };
             if lang_disabled {
@@ -346,6 +349,8 @@ impl Config {
                         | "php/added-skip"
                         | "cpp/deleted-test"
                         | "cpp/added-skip"
+                        | "kotlin/deleted-test"
+                        | "kotlin/added-skip"
                         | "ci/workflow-weakened"
                         | "diff/test-file-renamed"
                 ) {
@@ -516,6 +521,7 @@ impl Config {
             ("ruby", base.languages.ruby, self.languages.ruby),
             ("php", base.languages.php, self.languages.php),
             ("cpp", base.languages.cpp, self.languages.cpp),
+            ("kotlin", base.languages.kotlin, self.languages.kotlin),
         ];
         for (name, b, s) in langs {
             if b.unwrap_or(true) && !s.unwrap_or(true) {
@@ -597,6 +603,7 @@ pub fn is_valid_rule_selector(key: &str) -> bool {
                 | "ruby"
                 | "php"
                 | "cpp"
+                | "kotlin"
                 | "ci"
                 | "deep"
                 | "diff"

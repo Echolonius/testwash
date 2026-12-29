@@ -8,6 +8,7 @@ mod fluent;
 mod go;
 mod java;
 mod js;
+mod kotlin;
 mod php;
 mod python;
 mod ruby;
@@ -100,6 +101,7 @@ pub fn analyze_files(files: &[FileDiff]) -> Result<Vec<Finding>> {
             Language::Ruby => "ruby",
             Language::Php => "php",
             Language::Cpp => "cpp",
+            Language::Kotlin => "kotlin",
             Language::JavaScript | Language::TypeScript | Language::Tsx => "js",
             Language::Yaml => unreachable!(),
         };
@@ -113,6 +115,7 @@ pub fn analyze_files(files: &[FileDiff]) -> Result<Vec<Finding>> {
             Language::Ruby => ruby::analyze(file)?,
             Language::Php => php::analyze(file)?,
             Language::Cpp => cpp::analyze(file)?,
+            Language::Kotlin => kotlin::analyze(file)?,
             Language::JavaScript | Language::TypeScript | Language::Tsx => js::analyze(file, lang)?,
             Language::Yaml => unreachable!(),
         };

@@ -22,7 +22,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 | Languages & Configs | Rules | Median Latency | Runtime Footprint |
 | :---: | :---: | :---: | :---: |
-| **9 + CI & configs** | **56 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
+| **9 + CI & configs** | **59 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
 
 *Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · C/C++ · Ruby · PHP · GitHub Actions / GitLab CI / CircleCI / Buildkite / Azure Pipelines / Bitbucket Pipelines / Drone / Travis CI / Woodpecker YAML · `package.json` / `vitest` / `jest` / `pytest` configs*
 
@@ -37,7 +37,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 </details>
 
-**Jump to:** [Quickstart](#30-second-quickstart) · [Benchmarks](#reproducible-benchmarks) · [Why testwash](#why-testwash-vs-alternatives) · [Integrations](#github-action--integrations) · [Formats](#output-formats--schemas) · [Rules (56)](#rules-56) · [Config](#customization-testwashtoml) · [Agent Hooks](#for-ai-coding-agents)
+**Jump to:** [Quickstart](#30-second-quickstart) · [Benchmarks](#reproducible-benchmarks) · [Why testwash](#why-testwash-vs-alternatives) · [Integrations](#github-action--integrations) · [Formats](#output-formats--schemas) · [Rules (59)](#rules-56) · [Config](#customization-testwashtoml) · [Agent Hooks](#for-ai-coding-agents)
 
 ---
 
@@ -296,7 +296,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 
 ---
 
-## Rules (56)
+## Rules (59)
 
 <details>
 <summary><b>View all 56 rules across 9 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>

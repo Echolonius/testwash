@@ -677,12 +677,22 @@ index 1111111..2222222 100644
 +    // try XCTSkip(\"commented\")
 ";
         let report = analyze_diff(diff).unwrap();
-        let skips: Vec<_> = report
+        let kt_skips: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "kotlin/added-skip")
+            .collect();
+        assert_eq!(kt_skips.len(), 1, "expected kotlin AST skip: {kt_skips:?}");
+        let swift_skips: Vec<_> = report
             .findings
             .iter()
             .filter(|f| f.rule_id == "diff/added-skip")
             .collect();
-        assert_eq!(skips.len(), 2, "got: {skips:?}");
+        assert_eq!(
+            swift_skips.len(),
+            1,
+            "expected swift heuristic skip: {swift_skips:?}"
+        );
     }
 
     #[test]
