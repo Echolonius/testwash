@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **More swallowed failures in `deep/dead-guard-or-swallow` (`src/analyzer/deep.rs`):** now flags a `catch` block that holds only comments, also on one line (`catch (e) { // ignore`), and in JS/TS one that only calls `console.*` after a `try` block with an assertion (#57). It also flags a bare `return` under a constant-true guard (`if True:`, `if (true)`, `if true {`) (#58).
 - **Weakened AssertJ and FluentAssertions chains (`src/analyzer/java.rs`, `src/analyzer/csharp.rs`):** `java/assertion-weakened` now flags a value check such as `assertThat(x).isEqualTo(y)` that becomes `.isNotNull()`, `.isPresent()`, `.isNotEmpty()` or `.isInstanceOf(...)` on the same subject (#75), and `csharp/assertion-weakened` flags `x.Should().Be(y)` / `.Equal(...)` that becomes `.NotBeNull()`, `.BeOfType<T>()` or the like (#74). A change that still compares the subject elsewhere stays clean.
+- **Skipped tests in build files (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now scans `pom.xml` (`skipTests`, `skipITs`, `maven.test.skip` set to `true`) (#66), `*.gradle` / `*.gradle.kts` (a test task with `enabled = false` or `exclude`, and `-x test`) (#65), and the test targets of `Makefile` / `*.mk` (`|| true`, `|| exit 0`, `-cargo test`, a recipe that only runs `true`, runner skip flags) (#67). `diff/hidden-unicode` covers these files too.
 
 ## [0.21.0] - 2026-12-29
 

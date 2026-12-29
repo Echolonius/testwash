@@ -22,6 +22,8 @@ pub struct DiffLine {
 pub struct Hunk {
     pub old_start: usize,
     pub new_start: usize,
+    /// What git prints after the second `@@`: the last top-level line above the hunk.
+    pub section: String,
     pub lines: Vec<DiffLine>,
 }
 
@@ -150,8 +152,14 @@ pub fn is_test_config_path(path: &str) -> bool {
             | "tox.ini"
             | "build"
             | "build.bazel"
+            | "pom.xml"
+            | "makefile"
+            | "gnumakefile"
     ) || filename.starts_with("vitest.config.")
         || filename.starts_with("jest.config.")
+        || filename.ends_with(".gradle")
+        || filename.ends_with(".gradle.kts")
+        || filename.ends_with(".mk")
 }
 
 pub fn is_snapshot_path(path: &str) -> bool {
@@ -427,6 +435,7 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
             current_hunk = Some(Hunk {
                 old_start: os,
                 new_start: ns,
+                section: line.splitn(3, "@@").nth(2).unwrap_or("").trim().to_string(),
                 lines: Vec::new(),
             });
             continue;
