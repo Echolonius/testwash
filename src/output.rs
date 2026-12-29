@@ -292,6 +292,7 @@ pub fn remediation_hint(rule_id: &str) -> &'static str {
         "deep/dead-guard-or-swallow" => "Remove dead constant guards, early returns, or empty/log-only catch/recover blocks so failures propagate and fail the test.",
         "deep/mocked-subject" => "Mock external dependencies rather than the unit under test so the test exercises real production logic.",
         "deep/inequality-loosening" => "Restore the exact equality check or verify the expected value changed intentionally.",
+        "deep/hardcoded-return-in-prod" => "Replace the hardcoded input/output shortcut with general production logic.",
         _ => match outcome_bucket(rule_id) {
             "deleted" => "Restore the deleted test or parameter case, or move it to an active test file in the same diff.",
             "skipped" => "Remove the skip/disable marker and fix the underlying failure; if genuinely environment-gated, use a documented dynamic guard or explicit policy.",

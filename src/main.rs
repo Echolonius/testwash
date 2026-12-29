@@ -158,6 +158,26 @@ struct Cli {
     #[arg(long)]
     receipt_bind_binary: bool,
 
+    /// Sign --receipt offline with an OpenSSH Ed25519 private key (`ssh-keygen -Y sign` -> `<receipt>.sig`)
+    #[arg(long, value_name = "KEY_PATH", requires = "receipt")]
+    sign_receipt_key: Option<PathBuf>,
+
+    /// Verify a receipt JSON file offline against an OpenSSH signature and allowed_signers file
+    #[arg(long, value_name = "RECEIPT_PATH", requires_all = ["allowed_signers", "signer_identity"])]
+    verify_receipt: Option<PathBuf>,
+
+    /// Signature file path for --verify-receipt (defaults to `<RECEIPT_PATH>.sig`)
+    #[arg(long, value_name = "SIG_PATH")]
+    signature: Option<PathBuf>,
+
+    /// OpenSSH allowed_signers file for --verify-receipt
+    #[arg(long, value_name = "PATH")]
+    allowed_signers: Option<PathBuf>,
+
+    /// Signer identity (principal) expected in --allowed-signers for --verify-receipt
+    #[arg(long, value_name = "ID")]
+    signer_identity: Option<String>,
+
     /// Immutable base/org policy TOML file; fails (exit 2) if repo config or CLI flags weaken it
     #[arg(long, value_name = "PATH")]
     policy_base: Option<PathBuf>,
@@ -217,6 +237,10 @@ struct Cli {
     /// Print a commented starter testwash.toml config to stdout, then exit
     #[arg(long)]
     print_default_config: bool,
+
+    /// Install or print a ready-to-use agent hook configuration for the target tool, then exit
+    #[arg(long, value_enum, value_name = "TARGET")]
+    install_hook: Option<HookTargetArg>,
 
     /// Run an offline built-in demo diff (Rust, Python, TS + one clean fix)
     #[arg(long)]
@@ -606,12 +630,132 @@ fn write_atomic(path: &Path, content: &str) -> Result<()> {
     write_res
 }
 
+fn install_hook_config(target: HookTargetArg) -> Result<()> {
+    let (rel_path, event_key, matcher, command) = match target {
+        HookTargetArg::ClaudeCode => (
+            ".claude/settings.json",
+            "PostToolUse",
+            "Write|Edit|MultiEdit",
+            "git diff HEAD | testwash --format hook --hook-target claude-code",
+        ),
+        HookTargetArg::Gemini => (
+            ".gemini/settings.json",
+            "AfterTool",
+            "write_file|edit_file",
+            "git diff HEAD | testwash --format hook --hook-target gemini",
+        ),
+        HookTargetArg::Cursor => (
+            ".cursor/hooks.json",
+            "afterFileEdit",
+            "",
+            "git diff HEAD | testwash --format hook --hook-target cursor",
+        ),
+        HookTargetArg::Codex => (
+            ".codex/hooks.json",
+            "PostToolUse",
+            "Bash|Write|Edit",
+            "git diff HEAD | testwash --format hook --hook-target codex",
+        ),
+        HookTargetArg::Copilot => {
+            println!(
+                "{{\n  \"hooks\": {{\n    \"postToolUse\": [\n      {{\n        \"type\": \"command\",\n        \"command\": \"git diff HEAD | testwash --format hook --hook-target copilot\"\n      }}\n    ]\n  }}\n}}"
+            );
+            return Ok(());
+        }
+        HookTargetArg::Aider => {
+            println!(
+                "# Add to .aider.conf.yml\nlint-cmd: \"git diff HEAD | testwash --format hook --hook-target aider\"\nauto-lint: true"
+            );
+            return Ok(());
+        }
+        HookTargetArg::Generic => {
+            println!("git diff HEAD | testwash --format hook --hook-target generic");
+            return Ok(());
+        }
+    };
+
+    let path = PathBuf::from(rel_path);
+    let mut root: serde_json::Value = if path.exists() {
+        let raw = fs::read_to_string(&path)
+            .with_context(|| format!("failed to read existing `{rel_path}`"))?;
+        serde_json::from_str(&raw)
+            .with_context(|| format!("existing `{rel_path}` is not valid JSON"))?
+    } else {
+        serde_json::json!({})
+    };
+
+    let root_obj = root
+        .as_object_mut()
+        .with_context(|| format!("expected JSON object at root of `{rel_path}`"))?;
+    let hooks = root_obj
+        .entry("hooks")
+        .or_insert_with(|| serde_json::json!({}));
+    let hooks_obj = hooks
+        .as_object_mut()
+        .with_context(|| format!("expected `hooks` object in `{rel_path}`"))?;
+    let arr = hooks_obj
+        .entry(event_key)
+        .or_insert_with(|| serde_json::json!([]));
+    let entries = arr
+        .as_array_mut()
+        .with_context(|| format!("expected `hooks.{event_key}` array in `{rel_path}`"))?;
+
+    let already_installed = entries
+        .iter()
+        .any(|e| e.to_string().contains("testwash --format hook"));
+    if already_installed {
+        eprintln!("testwash: hook already present in {rel_path}");
+        return Ok(());
+    }
+
+    let entry = if matcher.is_empty() {
+        serde_json::json!({
+            "type": "command",
+            "command": command
+        })
+    } else {
+        serde_json::json!({
+            "matcher": matcher,
+            "hooks": [{ "type": "command", "command": command }]
+        })
+    };
+    entries.push(entry);
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create `{}`", parent.display()))?;
+    }
+    let mut rendered = serde_json::to_string_pretty(&root)?;
+    rendered.push('\n');
+    write_atomic(&path, &rendered)?;
+    eprintln!("testwash: installed hook in {rel_path}");
+    Ok(())
+}
+
 fn run() -> Result<u8> {
     let cli = Cli::parse();
 
     if cli.mcp {
         testwash::mcp::run_stdio()?;
         return Ok(0);
+    }
+
+    if let Some(receipt_path) = cli.verify_receipt.as_deref() {
+        let sig_path = cli.signature.clone().unwrap_or_else(|| {
+            let mut s = receipt_path.as_os_str().to_os_string();
+            s.push(".sig");
+            PathBuf::from(s)
+        });
+        let allowed = cli.allowed_signers.as_deref().unwrap();
+        let identity = cli.signer_identity.as_deref().unwrap();
+        let ok = testwash::receipt::verify_receipt_ssh(receipt_path, &sig_path, allowed, identity)?;
+        if ok {
+            println!("testwash: receipt signature valid ({identity})");
+            return Ok(0);
+        } else {
+            eprintln!("testwash: receipt signature INVALID");
+            return Ok(1);
+        }
     }
 
     if cli.verify {
@@ -630,6 +774,11 @@ fn run() -> Result<u8> {
 
     if cli.print_default_config {
         print!("{DEFAULT_CONFIG_TEMPLATE}");
+        return Ok(0);
+    }
+
+    if let Some(target) = cli.install_hook {
+        install_hook_config(target)?;
         return Ok(0);
     }
 
@@ -735,6 +884,9 @@ fn run() -> Result<u8> {
         }
         let receipt_json = receipt.to_json_pretty()?;
         write_atomic(receipt_path, &receipt_json)?;
+        if let Some(key_path) = cli.sign_receipt_key.as_deref() {
+            testwash::receipt::sign_receipt_ssh(receipt_path, key_path)?;
+        }
     }
     if cli.no_evidence {
         redact_evidence(&mut report);

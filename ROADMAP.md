@@ -4,11 +4,11 @@
 
 ---
 
-## Shipped (v0.1 – v0.23.2)
+## Shipped (v0.1 – v0.24.0)
 
 - Standalone Rust binary (`~6.8 MB`) with **0 runtime dependencies**, **~4–19 ms** typical PR latency.
 - **9 AST languages + CI YAML & runner configs:** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, C++ (GoogleTest), `.github/workflows/*.yml`, Bazel `BUILD`/`BUILD.bazel`, and `package.json`/`vitest`/`jest`/`pytest` configs.
-- **63 toggleable rules** (including `cpp/*` full GoogleTest AST analyzer, `diff/hidden-unicode`, semantic `diff/policy-weakened`, `diff/snapshot-modified`, `diff/harness-modified`, `diff/test-file-deleted`, `diff/added-skip` for Kotlin/Swift, deterministic `--receipt` with streaming SHA-256, `strict` tautology / empty-test / `deep/mocked-subject` / `deep/early-exit-bypass` / `deep/dead-guard-or-swallow` / `deep/prod-test-env-branch` / `deep/operator-overload-in-test` checks, opt-in `agent/*` checks, broad `except`, loosened/infinite tolerances, JS alias/option/early-return/conditional skip tracking, Java/C# skip-edit hardening, deleted-file noise reduction, CI/Maven/`cargo test --exclude`/`pytest --ignore`/`norecursedirs` weakening, `diff/policy-modified`, and `diff/line-truncated`).
+- **64 toggleable rules** (including `cpp/*` full GoogleTest AST analyzer, `diff/hidden-unicode`, semantic `diff/policy-weakened`, `diff/snapshot-modified`, `diff/harness-modified`, `diff/test-file-deleted`, `diff/added-skip` for Kotlin/Swift, deterministic `--receipt` with streaming SHA-256, `strict` tautology / empty-test / `deep/mocked-subject` / `deep/early-exit-bypass` / `deep/dead-guard-or-swallow` / `deep/prod-test-env-branch` / `deep/operator-overload-in-test` checks, opt-in `agent/*` checks, broad `except`, loosened/infinite tolerances, JS alias/option/early-return/conditional skip tracking, Java/C# skip-edit hardening, deleted-file noise reduction, CI/Maven/`cargo test --exclude`/`pytest --ignore`/`norecursedirs` weakening, `diff/policy-modified`, and `diff/line-truncated`).
 - **Reproducible benchmark corpus:** 105-patch manifest ([`benchmarks/manifest.json`](benchmarks/manifest.json)) — 39 checked-in adversarial patches (**39/39 caught**) + 66 SHA-256-pinned real merged OSS PRs.
 - **Profiles & customization:** `--profile fast | standard | strict`, `testwash.toml`, wildcards, globs, thresholds, report-only mode, baseline/ratchet mode (`--baseline` / `--write-baseline`), inline `testwash:allow` with visible `suppressed` counts (policy/truncation rules cannot be silenced inline).
 - **Outputs:** `text`, `json`, `sarif` (v2.1.0), standalone zero-JS strict-CSP `html`, PR-ready `markdown`, single-line agent `hook`, `--stats`, and an auto-generated `docs/report-preview.svg` checked in CI.
