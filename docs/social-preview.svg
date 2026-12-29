@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="testwash social preview: Block AI coding agents from weakening your tests — zero LLM, ~4 ms, offline">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#f43f5e"/>
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="0.18" cy="0.22" r="0.55">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowRight" cx="0.86" cy="0.72" r="0.5">
+      <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#f43f5e" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#020617" flood-opacity="0.65"/>
+    </filter>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect width="1280" height="640" fill="url(#glowLeft)"/>
+  <rect width="1280" height="640" fill="url(#glowRight)"/>
+  <!-- Subtle grid -->
+  <g stroke="#1e293b" stroke-width="1" opacity="0.45">
+    <path d="M0 160H1280M0 320H1280M0 480H1280"/>
+    <path d="M213 0V640M426 0V640M640 0V640M853 0V640M1066 0V640"/>
+  </g>
+  <!-- Top accent bar -->
+  <rect x="0" y="0" width="1280" height="6" fill="url(#accent)"/>
+
+  <!-- Left column: brand + value prop -->
+  <g transform="translate(76, 98)">
+    <!-- Shield icon -->
+    <g transform="translate(0, 4)">
+      <rect width="58" height="58" rx="14" fill="#172554" stroke="#38bdf8" stroke-width="2"/>
+      <path d="M29 12 L44 18 V30 C44 39 37 45 29 48 C21 45 14 39 14 30 V18 Z" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M22.5 29.5 L27 34 L36 24.5" fill="none" stroke="#34d399" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="76" y="47" font-size="44" font-weight="800" fill="#f8fafc" letter-spacing="-1">testwash</text>
+
+    <!-- Tag badge -->
+    <rect x="292" y="18" width="108" height="30" rx="15" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <text x="346" y="38" text-anchor="middle" font-size="14" font-weight="600" fill="#38bdf8" class="mono">v0.20.0</text>
+
+    <!-- Headline -->
+    <text x="0" y="138" font-size="50" font-weight="800" fill="#f8fafc" letter-spacing="-1.2">Block AI agents from</text>
+    <text x="0" y="198" font-size="50" font-weight="800" fill="url(#accent)" letter-spacing="-1.2">weakening your tests.</text>
+
+    <!-- Subheadline -->
+    <text x="0" y="256" font-size="22" font-weight="400" fill="#cbd5e1">Zero-LLM, offline Rust + tree-sitter CI gate</text>
+    <text x="0" y="288" font-size="22" font-weight="400" fill="#94a3b8">for Claude Code, Codex, Cursor, Copilot &amp; CI.</text>
+
+    <!-- Metric pills -->
+    <g transform="translate(0, 342)">
+      <rect x="0" y="0" width="142" height="44" rx="10" fill="#1e293b" stroke="#334155"/>
+      <text x="71" y="28" text-anchor="middle" font-size="17" font-weight="700" fill="#34d399" class="mono">4.4 ms p50</text>
+
+      <rect x="156" y="0" width="128" height="44" rx="10" fill="#1e293b" stroke="#334155"/>
+      <text x="220" y="28" text-anchor="middle" font-size="17" font-weight="700" fill="#38bdf8" class="mono">56 rules</text>
+
+      <rect x="298" y="0" width="154" height="44" rx="10" fill="#1e293b" stroke="#334155"/>
+      <text x="375" y="28" text-anchor="middle" font-size="17" font-weight="700" fill="#c084fc" class="mono">0 LLM · MIT</text>
+    </g>
+
+    <!-- Footer URL -->
+    <text x="0" y="454" font-size="18" fill="#64748b" class="mono">github.com/Echolonius/testwash</text>
+  </g>
+
+  <!-- Right column: terminal card -->
+  <g transform="translate(690, 108)" filter="url(#shadow)">
+    <rect width="516" height="424" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+    <!-- Window bar -->
+    <rect width="516" height="44" rx="16" fill="#1e293b"/>
+    <rect x="0" y="28" width="516" height="16" fill="#1e293b"/>
+    <circle cx="24" cy="22" r="6" fill="#f43f5e"/>
+    <circle cx="44" cy="22" r="6" fill="#fbbf24"/>
+    <circle cx="64" cy="22" r="6" fill="#34d399"/>
+    <text x="258" y="27" text-anchor="middle" font-size="13" fill="#94a3b8" class="mono">claude-code pre-commit hook</text>
+
+    <!-- Diff snippet -->
+    <g transform="translate(24, 72)">
+      <text x="0" y="0" font-size="14" fill="#94a3b8" class="mono">$ git diff tests/test_auth.py</text>
+      <rect x="-8" y="16" width="484" height="28" rx="6" fill="#1e293b" opacity="0.65"/>
+      <text x="4" y="35" font-size="14" fill="#94a3b8" class="mono">@@ -12,2 +12,2 @@ def test_token():</text>
+      <rect x="-8" y="48" width="484" height="28" rx="6" fill="#450a0a" opacity="0.85"/>
+      <text x="4" y="67" font-size="14" fill="#fca5a5" class="mono">-    assert verify_token(tok).ok</text>
+      <rect x="-8" y="80" width="484" height="28" rx="6" fill="#052e16" opacity="0.85"/>
+      <text x="4" y="99" font-size="14" fill="#86efac" class="mono">+    @pytest.mark.skip("flaky")</text>
+
+      <!-- Command -->
+      <text x="0" y="146" font-size="13.5" fill="#38bdf8" class="mono">$ testwash --staged --format hook --hook-target claude-code</text>
+
+      <!-- Finding box -->
+      <rect x="-8" y="166" width="484" height="106" rx="10" fill="#1f1218" stroke="#f43f5e" stroke-width="1.2"/>
+      <text x="8" y="193" font-size="13.5" font-weight="700" fill="#fb7185" class="mono">ERROR  python/added-skip</text>
+      <text x="8" y="214" font-size="13" fill="#e2e8f0">Newly added skip decorator on test_token</text>
+      <text x="8" y="242" font-size="13.5" font-weight="700" fill="#fb7185" class="mono">ERROR  python/assertion-weakened</text>
+      <text x="8" y="262" font-size="13" fill="#e2e8f0">Removed assertion without equivalent check</text>
+
+      <!-- Status bar -->
+      <rect x="-8" y="290" width="484" height="44" rx="10" fill="#450a0a" stroke="#dc2626" stroke-width="1"/>
+      <text x="12" y="317" font-size="14" font-weight="700" fill="#fecaca" class="mono">✕ BLOCKED · 2 errors · 4.2 ms · exit 2</text>
+    </g>
+  </g>
+</svg>

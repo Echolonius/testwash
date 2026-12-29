@@ -154,6 +154,18 @@ def main() -> int:
             if re.search(rf"^\s*{crate}\s*=", deps_section, re.MULTILINE):
                 errors.append(f"Cargo.toml [dependencies] includes unexpected network/async crate `{crate}`")
 
+    # 7. No opaque binary/WASM blobs or embedded byte payloads in src/
+    forbidden_exts = {".wasm", ".bin", ".dll", ".so", ".dylib"}
+    for path in sorted((REPO_ROOT / "src").rglob("*")):
+        if path.is_file() and path.suffix.lower() in forbidden_exts:
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            errors.append(f"Unexpected binary/WASM blob in src/: {rel}")
+        elif path.is_file() and path.suffix == ".rs":
+            text = path.read_text(encoding="utf-8")
+            if "include_bytes!" in text:
+                rel = path.relative_to(REPO_ROOT).as_posix()
+                errors.append(f"Unexpected include_bytes! embedded payload in {rel}")
+
     if errors:
         print("Sync check failed:", file=sys.stderr)
         for err in errors:
