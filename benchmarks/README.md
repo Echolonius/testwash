@@ -28,3 +28,24 @@ python3 benchmarks/run.py --external-dir /path/to/patches
 ```
 
 Add `--json` for machine-readable output or `--fail-on warning` to evaluate strict warning blocking.
+
+## Repeatable OSS PR Audits (2026-12-29, `v0.22.0`)
+
+Read-only scan run via `scripts/audit_oss_prs.py --limit 5` (default `--no-config`):
+
+| Repository | Clean / Audited | Flagged PRs | Rules Triggered |
+| --- | --- | --- | --- |
+| `google/googletest` | 5 / 5 (100%) | — | None |
+| `protocolbuffers/protobuf` | 5 / 5 (100%) | — | None (including `#32485` `PB_TEST` migration) |
+| `abseil/abseil-cpp` | 4 / 5 (80%) | `#2838` | `cpp/assertion-weakened` (9) |
+| `grpc/grpc` | 4 / 5 (80%) | `#44346` | `cpp/assertion-weakened` (2) |
+| `BurntSushi/ripgrep` | 5 / 5 (100%) | — | None |
+| `tokio-rs/tokio` | 1 / 5 (20%) | `#8992`, `#8993`, `#8994`, `#8995` | `rust/added-ignore` (13), `rust/added-allow` (5), `rust/assertion-weakened` (4) |
+
+**Overall:** **24 / 30 clean (80.0%)** across Google C++/OSS, Rust, and RPC repositories. Reproduce locally with:
+
+```bash
+python3 scripts/audit_oss_prs.py \
+  --repos google/googletest,abseil/abseil-cpp,protocolbuffers/protobuf,grpc/grpc,BurntSushi/ripgrep,tokio-rs/tokio \
+  --limit 5 --bin target/debug/testwash
+```

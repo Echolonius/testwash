@@ -1,15 +1,15 @@
 # testwash Project Status & Handoff Log
 
-Last updated: **2026-12-28**
+Last updated: **2026-12-29**
 
 This file is the single source of truth for any new conversation, collaborator, or fresh agent session picking up `Echolonius/testwash`. See [`docs/OPERATIONS.md`](OPERATIONS.md) for the maintenance playbook and release checklist.
 
 ## Snapshot
 
-- **Latest tag:** `v0.21.0` (53 rules including `diff/hidden-unicode`, `--no-evidence`, `--fail-on-truncated`, `--policy-base`, `--receipt-bind-binary`, C++ GoogleTest, Bazel `BUILD`, `.codex/config.toml`, `--hook-target gemini`, `docs/STABILITY.md`, `docs/COMPLIANCE.md`, `docs/EMBEDDING.md`, and `rust.rs` `matches!` equality-guard fix)
-- **Languages (8 + CI YAML):** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`
+- **Latest tag:** `v0.22.0` (56 rules including `ci/workflow-weakened` for Maven/Gradle/Makefile/Jenkinsfile/Bazel `.bzl`, fluent AssertJ/FluentAssertions weakening, comment/log-only catch & constant-true returns, Dart/Perl/Haskell/R/Lua/Zig/Scala/Elixir heuristics, SARIF `ruleIndex`, HTML `@media print` polish, and live 30-PR Google/OSS audit)
+- **Languages (9 + CI/build configs):** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, C++, GitHub Actions, GitLab CI, CircleCI, Buildkite, Azure Pipelines, Jenkinsfile, Maven/Gradle/Makefile/Bazel
 - **Rules:** 56 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/dead-guard-or-swallow`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
-- **Local tests:** 145/145 passing, `clippy -D warnings` clean, `fmt` clean
+- **Local tests:** 205/205 Rust + 6/6 Python script tests passing, `clippy -D warnings` clean, `fmt` clean
 - **GitHub repo settings:** Discussions enabled (`has_discussions: true`), high-intent AI-agent & CI discovery topics set
 - **GitHub traction (as of 2026-12-28):** 1 total star, **8 forks**, 0 watchers, **50 open issues**
 

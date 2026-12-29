@@ -5,13 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.22.0] - 2026-12-29
 
 ### Added
 
 - **More swallowed failures in `deep/dead-guard-or-swallow` (`src/analyzer/deep.rs`):** now flags a `catch` block that holds only comments, also on one line (`catch (e) { // ignore`), and in JS/TS one that only calls `console.*` after a `try` block with an assertion (#57). It also flags a bare `return` under a constant-true guard (`if True:`, `if (true)`, `if true {`) (#58).
 - **Weakened AssertJ and FluentAssertions chains (`src/analyzer/java.rs`, `src/analyzer/csharp.rs`):** `java/assertion-weakened` now flags a value check such as `assertThat(x).isEqualTo(y)` that becomes `.isNotNull()`, `.isPresent()`, `.isNotEmpty()` or `.isInstanceOf(...)` on the same subject (#75), and `csharp/assertion-weakened` flags `x.Should().Be(y)` / `.Equal(...)` that becomes `.NotBeNull()`, `.BeOfType<T>()` or the like (#74). A change that still compares the subject elsewhere stays clean.
-- **Skipped tests in build files (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now scans `pom.xml` (`skipTests`, `skipITs`, `maven.test.skip` set to `true`) (#66), `*.gradle` / `*.gradle.kts` (a test task with `enabled = false` or `exclude`, and `-x test`) (#65), and the test targets of `Makefile` / `*.mk` (`|| true`, `|| exit 0`, `-cargo test`, a recipe that only runs `true`, runner skip flags) (#67). `diff/hidden-unicode` covers these files too.
+- **Skipped tests in build files & Jenkinsfile (`src/analyzer/ci.rs`, `src/diff.rs`):** `ci/workflow-weakened` now scans `pom.xml` (`skipTests`, `skipITs`, `maven.test.skip` set to `true`) (#66), `*.gradle` / `*.gradle.kts` (a test task with `enabled = false` or `exclude`, and `-x test`) (#65), `Makefile` / `*.mk` test targets (`|| true`, `|| exit 0`, `-cargo test`, no-op recipes, runner skip flags) (#67), `Jenkinsfile` / `*.jenkinsfile` (`catchError`, `when { false }`, shell weakenings) (#147), and Bazel `MODULE.bazel` / `*.bzl` (#122). `diff/hidden-unicode` covers these files too.
+- **Polyglot skip & deletion heuristics (`src/lib.rs`, `src/diff.rs`, `src/analyzer/mod.rs`):** extended `diff/added-skip` and `diff/test-file-deleted` coverage to Dart, Perl, Haskell, R, Lua, Zig, Scala, and Elixir (#37, #39, #52, #69, #70, #71, #72, #73).
+- **HTML print polish & SARIF `ruleIndex` (`src/output.rs`):** added `@media print` stylesheet rules for offline HTML reports (#86) and emitted `ruleIndex` on built-in SARIF v2.1.0 results (#100).
+- **Starter presets & docs (`examples/configs/`, `docs/EMBEDDING.md`):** added Google Cloud Build + Bazel quickstart (#151/#154), plus `go-grpc-bazel.toml` (#126), `gemini-cloudbuild.toml` (#125), `vitest-strict.toml` (#55), `python-strict.toml` (#41), and `turborepo.toml` (#40).
+- **Expanded test suites:** added offline unit tests for `scripts/gen_report_preview.py` (#143) and `scripts/check_sync.py` (#51), plus Rust tests for `--format hook` escaping (#144), `--policy-base` tightening (#116), `.gemini/settings.json` / `GEMINI.md` (#123, #42), C++ `TEST_P` / `TYPED_TEST` / Catch2 `SKIP` (#145), Azure Pipelines quoted/mixed-case keys (#150), Go subtest/`TestMain` skips (#53), `policy_diff` deterministic fuzz corpus (#80), `baseline.rs` ratchet matching (#47), leading-dash git revision rejection (#50), multi-line Java/C#/PHP empty catch (#48, #49), and SARIF/JSON required fields (#44, #56).
+- **Live OSS PR audit (`benchmarks/README.md`):** recorded repeatable read-only scan across 30 merged PRs from `google/googletest`, `protocolbuffers/protobuf`, `abseil/abseil-cpp`, `grpc/grpc`, `BurntSushi/ripgrep`, and `tokio-rs/tokio` (**24/30 clean, 80.0%**) (#43, #121, #153).
 
 ## [0.21.0] - 2026-12-29
 
