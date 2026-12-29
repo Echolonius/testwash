@@ -1,6 +1,6 @@
 [package]
 name = "testwash"
-version = "0.23.0"
+version = "0.23.1"
 edition = "2021"
 description = "Fast, zero-LLM, cross-language test-weakening CI gate using tree-sitter"
 license = "MIT"

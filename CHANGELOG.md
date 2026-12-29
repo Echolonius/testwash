@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.1] - 2026-12-29
+
+### Added
+
+- **JUnit XML output (`--format junit`, `src/output.rs`, `src/main.rs`):** zero-dependency JUnit XML renderer for Jenkins, GitLab, and CircleCI test UIs with XML-escaped paths and messages (#192).
+- **Compact stderr summary (`--summary-only`, `src/output.rs`, `src/main.rs`):** one-line outcome summary for large monorepo PRs with unchanged exit codes (#193).
+- **CLI & receipt hardening tests (`tests/integration.rs`):** added tests for `--receipt-bind-binary` (64-char hex `binary_sha256`), empty/CRLF/BOM/missing positional diff files, and verified MCP stdio tests (#194, #195, #196).
+
+### Fixed
+
+- **Release workflow macOS runner (`.github/workflows/release.yml`):** switched `macos-latest` to `macos-14` to avoid 15-minute runner queue timeouts.
+
 ## [0.23.0] - 2026-12-29
 
 ### Added
