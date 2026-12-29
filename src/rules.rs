@@ -87,7 +87,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "python/deleted-test",
         name: "PythonDeletedTest",
-        short_description: "Python test function (def test_*) was deleted",
+        short_description: "Python test function (def test_*) or a case of a parametrized one was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
@@ -129,7 +129,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "js/deleted-test",
         name: "JsDeletedTest",
-        short_description: "JS/TS test call (it(...) / test(...)) was deleted",
+        short_description: "JS/TS test call (it(...) / test(...)) or a case of its .each table was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
@@ -165,7 +165,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "go/deleted-test",
         name: "GoDeletedTest",
-        short_description: "Go test function (func Test*) was deleted",
+        short_description: "Go test function (func Test*) or a row of a table test was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
@@ -237,7 +237,7 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "php/deleted-test",
         name: "PhpDeletedTest",
-        short_description: "PHP PHPUnit test method (function test* / #[Test]) was deleted",
+        short_description: "PHP PHPUnit test method (function test* / #[Test]) or a #[TestWith] case of one was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {

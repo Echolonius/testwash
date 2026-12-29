@@ -310,20 +310,20 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `rust/added-ignore-with-reason` | warning | Newly added `#[ignore = "..."]` with a documented reason |
 | `rust/added-allow` | warning | Newly added `#[allow(...)]` |
 | `rust/assertion-weakened` | error | `assert_eq!`/`assert_ne!` weakened to `assert!` or removed |
-| `python/deleted-test` | error | Deleted `def test_*` function |
+| `python/deleted-test` | error | Deleted `def test_*` function, or cases removed from an `@pytest.mark.parametrize` list of a test that stays |
 | `python/added-skip` | error | Newly added unconditional `@pytest.mark.skip` / `@unittest.skip` / `pytest.skip` |
 | `python/added-conditional-skip` | warning | Newly added conditional `@pytest.mark.skipif` / `xfail` / `skipIf` / `skipUnless` / `expectedFailure` |
 | `python/added-suppression` | warning | Newly added `# noqa` / `# type: ignore` comment |
 | `python/assertion-weakened` | error | `assert a == b` weakened (e.g. `assert a`, `assert True`) or removed |
 | `python/broad-except` | warning | Broad `except:` / `except Exception:` swallowing errors in test code |
 | `python/tolerance-loosened` | error | Numeric tolerance (`rel=`/`abs=` in `pytest.approx`) loosened to a larger value |
-| `js/deleted-test` | error | Deleted `it(...)` / `test(...)` call |
+| `js/deleted-test` | error | Deleted `it(...)` / `test(...)` call, or cases removed from the `.each([...])` table of a test that stays |
 | `js/added-skip` | error | Newly added `.skip(` / `.only(` / `xtest(` / `xit(` / `xdescribe(` / `{ skip: true }` / `{ skip: 'reason' }` / early `return;` / `.skipIf(true)` / `.runIf(false)` |
 | `js/added-conditional-skip` | warning | Newly added conditional `.skipIf(cond)` / `.runIf(cond)` / `.if(cond)` / `.todoIf(cond)` / `{ skip: cond }` guard with a dynamic condition |
 | `js/added-todo` | warning | Newly added `.todo(` placeholder test |
 | `js/added-suppression` | warning | Newly added `eslint-disable` / `@ts-ignore` / `@ts-expect-error` comment |
 | `js/assertion-weakened` | error | `expect().toBe`/`.toEqual`/`.toStrictEqual` weakened to `.toBeDefined`/`.toBeTruthy` or removed |
-| `go/deleted-test` | error | Deleted Go test function (`func Test*`, `Benchmark*`, `Fuzz*`) |
+| `go/deleted-test` | error | Deleted Go test function (`func Test*`, `Benchmark*`, `Fuzz*`), or rows removed from a table (`tests := []struct{...}{...}`) that stays |
 | `go/added-skip` | error | Newly added `t.Skip` / `t.Skipf` / `t.SkipNow` / `b.Skip` |
 | `go/assertion-weakened` | error | Removed `t.Fatal` / `t.Error` / `require.*` / `assert.*` in `*_test.go` |
 | `java/deleted-test` | error | Deleted Java JUnit test method (`@Test` / `@ParameterizedTest` / `@RepeatedTest` / `@TestFactory` / `@TestTemplate`), or cases removed from a method that stays (`@ValueSource`, `@CsvSource`, `@EmptySource`) |
@@ -335,7 +335,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `ruby/deleted-test` | error | Deleted Ruby Minitest/RSpec test (`def test_*` / `it` / `specify`) |
 | `ruby/added-skip` | error | Newly added Ruby test skip (`skip` / `xit` / `xspecify` / `xdescribe` / `xcontext` / `pending`) |
 | `ruby/assertion-weakened` | error | Removed or weakened Ruby test assertion (`assert_equal` / `assert` / `expect().to`) |
-| `php/deleted-test` | error | Deleted PHP PHPUnit test method (`function test*` / `#[Test]`) |
+| `php/deleted-test` | error | Deleted PHP PHPUnit test method (`function test*` / `#[Test]`), or `#[TestWith]` cases removed from a method that stays |
 | `php/added-skip` | error | Newly added PHP test skip (`markTestSkipped` / `markTestIncomplete`, Pest `->skip()` / `->only()` / `->todo()`), or as a warning a condition (`->skip($cond)`, `->skipOnWindows()`, `#[RequiresPhp]`) |
 | `php/assertion-weakened` | error | Removed or weakened PHP PHPUnit assertion (`$this->assert*` / `Assert::assert*`) |
 | `ci/workflow-weakened` | warning | Added `continue-on-error: true`, `allow_failure: true` / `when: never` (GitLab CI), `soft_fail: true` (Buildkite), `strategy: ignore` (Bitbucket), `failure: ignore` (Drone, Woodpecker), `allow_failures` (Travis CI), `\|\| true`, Maven `-DskipTests`, tests skipped in `pom.xml`, a Gradle script or a `Makefile` test target, a deleted Bazel test target or suite macro, or weakened `package.json` / `vitest` / `jest` / `pytest` / `nextest` config |

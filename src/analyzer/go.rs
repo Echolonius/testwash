@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
-use tree_sitter::Parser;
+use tree_sitter::{Node, Parser};
 
+use crate::analyzer::cases::{closed, list_rows, reopened, unmatched, CaseKind, Cases, UNSEEN};
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, is_self_comparison, is_test_path, normalize_ws,
     touches_changed, FileAnalysis,
@@ -21,6 +22,14 @@ struct GoAssert {
     line: usize,
     evidence: String,
     norm: String,
+}
+
+#[derive(Default)]
+struct GoSideItems {
+    tests: Vec<GoItem>,
+    skips: Vec<GoItem>,
+    asserts: Vec<GoAssert>,
+    cases: Cases,
 }
 
 fn new_parser() -> Result<Parser> {
@@ -119,18 +128,146 @@ fn is_go_ignore_build_tag(text: &str) -> bool {
     false
 }
 
+/// Function around a hunk that shows none.
+const WRAPPER: &str = "__tw__";
+
+/// Names that a table of cases usually has.
+fn is_table_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with("tests") || lower.ends_with("cases") || matches!(name, "tcs" | "tt")
+}
+
+/// Name of the test in `func TestAdd(t *testing.T) {`, the line that git puts into a hunk header.
+fn test_of_section(section: &str) -> Option<&str> {
+    let name = section.strip_prefix("func ")?.split('(').next()?;
+    name.starts_with("Test").then_some(name)
+}
+
+/// The rows of a table of cases, `tests := []struct{...}{...}`, and the test or the variable that
+/// they belong to.
+fn case_table<'a>(
+    literal: Node<'a>,
+    src: &'a [u8],
+    section: &'a str,
+) -> Option<(&'a str, Node<'a>)> {
+    let list_type = literal.child_by_field_name("type")?;
+    let row_type = match list_type.kind() {
+        "slice_type" | "array_type" | "implicit_length_array_type" => "element",
+        "map_type" => "value",
+        _ => return None,
+    };
+    let row_type = list_type.child_by_field_name(row_type)?;
+    let text = |node: Node<'a>| node.utf8_text(src).unwrap_or_default();
+    let (mut variable, mut test, mut is_global) = ("", None, false);
+    let mut cur = literal.parent();
+    while let Some(node) = cur {
+        match node.kind() {
+            // A list inside of a row.
+            "literal_value" if variable.is_empty() => return None,
+            // An argument, such as an expected value.
+            "argument_list" if variable.is_empty() => return None,
+            "range_clause" if variable.is_empty() => variable = "tests",
+            "short_var_declaration" | "assignment_statement" if variable.is_empty() => {
+                variable = node.child_by_field_name("left").map_or("", text);
+            }
+            "var_spec" if variable.is_empty() => {
+                variable = node.child_by_field_name("name").map_or("", text);
+                is_global = node
+                    .parent()
+                    .is_some_and(|p| p.start_position().column == 0);
+            }
+            "function_declaration" => {
+                let name = node.child_by_field_name("name").map_or("", text);
+                test = (name != WRAPPER).then_some(name);
+            }
+            _ => {}
+        }
+        cur = node.parent();
+    }
+    let is_expected_value = ["want", "exp", "got"]
+        .iter()
+        .any(|start| variable.starts_with(start));
+    let is_table = !variable.is_empty() && !is_expected_value;
+    if !is_table || !(row_type.kind() == "struct_type" || is_table_name(variable)) {
+        return None;
+    }
+    let owner = if is_global {
+        variable
+    } else {
+        test.or_else(|| test_of_section(section)).unwrap_or(UNSEEN)
+    };
+    Some((owner, literal.child_by_field_name("body")?))
+}
+
+/// Start of a table of cases that begins above the hunk.
+fn table_head(snippet: &str, section: &str) -> Option<String> {
+    let (closing, _) = unmatched(snippet, "//");
+    let after = |i: usize| &snippet[closing[i].0 + 1..];
+    let global = section
+        .strip_prefix("var ")
+        .and_then(|rest| Some((rest.split([' ', '=']).next()?, rest)))
+        .filter(|(name, rest)| rest.contains("]struct") || is_table_name(name));
+    let declared = match global {
+        Some((name, _)) => format!("var {name} = []struct"),
+        None => "tests := []struct".to_string(),
+    };
+
+    // The type of the rows ends in the hunk: `}{`, then the first row.
+    let type_end = (0..closing.len()).find(|&i| {
+        let rows = after(i).strip_prefix('{').map(str::trim_start);
+        rows.is_some_and(|rows| rows.starts_with(['{', '"']))
+    });
+    if let Some(i) = type_end {
+        return Some(reopened(&declared, &closing[..=i]));
+    }
+    let end = if global.is_some() {
+        let is_table_end = |i: &usize| snippet[..closing[*i].0].ends_with('\n');
+        let end = (0..closing.len())
+            .find(is_table_end)
+            .unwrap_or(closing.len());
+        let rows = closing.get(end).map_or(snippet, |(at, _)| &snippet[..*at]);
+        // The table ended above the hunk when another declaration comes first.
+        if rows
+            .lines()
+            .any(|l| l.starts_with(|c: char| c.is_alphabetic()))
+        {
+            return None;
+        }
+        end
+    } else {
+        // The table ends in the hunk, after a row and its comma, and a loop over it follows.
+        (0..closing.len()).find(|&i| {
+            let next = after(i).trim_start().lines().next().unwrap_or_default();
+            let name = next
+                .strip_prefix("for ")
+                .and_then(|rest| rest.split_once(":= range "))
+                .map(|(_, name)| name.trim_end_matches([' ', '{']));
+            let ends_a_row = snippet[..closing[i].0].trim_end().ends_with(',');
+            closing[i].1 == '}' && ends_a_row && name.is_some_and(is_table_name)
+        })?
+    };
+    Some(reopened(&format!("{declared}{{}}{{"), &closing[..end]))
+}
+
 fn extract_side_items(
     parser: &mut Parser,
     raw_snippet: &str,
+    section: &str,
     line_map: &[(usize, bool)],
     in_test_file: bool,
-    tests: &mut Vec<GoItem>,
-    skips: &mut Vec<GoItem>,
-    asserts: &mut Vec<GoAssert>,
+    out: &mut GoSideItems,
 ) {
     if raw_snippet.trim().is_empty() {
         return;
     }
+
+    let mut whole = raw_snippet.to_string();
+    if in_test_file {
+        whole.insert_str(0, &table_head(raw_snippet, section).unwrap_or_default());
+        let (_, opening) = unmatched(&whole, "//");
+        whole.push_str(&closed(&opening));
+    }
+    let raw_snippet = whole.as_str();
 
     // Wrap snippet inside a dummy Go function so hunk fragments parse cleanly.
     // Keep top-level `func Test*` declarations unwrapped when present.
@@ -141,7 +278,7 @@ fn extract_side_items(
         (format!("package _tw\n{raw_snippet}\n"), 1usize)
     } else {
         (
-            format!("package _tw\nfunc __tw__() {{\n{raw_snippet}\n}}\n"),
+            format!("package _tw\nfunc {WRAPPER}() {{\n{raw_snippet}\n}}\n"),
             2usize,
         )
     };
@@ -164,7 +301,7 @@ fn extract_side_items(
                         if let Ok(text) = node.utf8_text(src) {
                             if is_go_ignore_build_tag(text) {
                                 let norm = normalize_ws(text);
-                                skips.push(GoItem {
+                                out.skips.push(GoItem {
                                     line: line_no,
                                     evidence: norm.clone(),
                                     key: norm,
@@ -188,7 +325,7 @@ fn extract_side_items(
                                 line_map,
                                 row_offset,
                             ) {
-                                tests.push(GoItem {
+                                out.tests.push(GoItem {
                                     line: line_no,
                                     evidence: format!("func {name}(...)"),
                                     key: name.to_string(),
@@ -208,7 +345,7 @@ fn extract_side_items(
                             {
                                 let text = node.utf8_text(src).unwrap_or(&callee);
                                 let norm = normalize_ws(text);
-                                skips.push(GoItem {
+                                out.skips.push(GoItem {
                                     line: line_no,
                                     evidence: norm.clone(),
                                     key: norm,
@@ -221,7 +358,7 @@ fn extract_side_items(
                             {
                                 let text = node.utf8_text(src).unwrap_or(&callee);
                                 let norm = normalize_ws(text);
-                                asserts.push(GoAssert {
+                                out.asserts.push(GoAssert {
                                     callee,
                                     line: line_no,
                                     evidence: norm.clone(),
@@ -231,6 +368,12 @@ fn extract_side_items(
                             }
                         }
                     }
+                }
+            }
+            "composite_literal" if in_test_file => {
+                if let Some((owner, rows)) = case_table(node, src, section) {
+                    let cases = (CaseKind::Case, list_rows(rows, src));
+                    out.cases.add(owner, cases, line_map, row_offset);
                 }
             }
             _ => {}
@@ -280,12 +423,8 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let in_test_file = is_go_test_file(&path);
 
     let mut findings = Vec::new();
-    let mut rem_tests = Vec::new();
-    let mut add_tests = Vec::new();
-    let mut rem_skips = Vec::new();
-    let mut add_skips = Vec::new();
-    let mut rem_asserts = Vec::new();
-    let mut add_asserts = Vec::new();
+    let mut rem = GoSideItems::default();
+    let mut add = GoSideItems::default();
 
     for hunk in &file.hunks {
         let (old_src, old_map) = build_hunk_side(&hunk.lines, LineKind::Removed, false);
@@ -294,24 +433,22 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         extract_side_items(
             &mut parser,
             &old_src,
+            &hunk.section,
             &old_map,
             in_test_file,
-            &mut rem_tests,
-            &mut rem_skips,
-            &mut rem_asserts,
+            &mut rem,
         );
         extract_side_items(
             &mut parser,
             &new_src,
+            &hunk.section,
             &new_map,
             in_test_file,
-            &mut add_tests,
-            &mut add_skips,
-            &mut add_asserts,
+            &mut add,
         );
     }
 
-    let (del_tests, add_tests_left) = cancel_unchanged(rem_tests, add_tests, |i| i.key.clone());
+    let (del_tests, add_tests_left) = cancel_unchanged(rem.tests, add.tests, |i| i.key.clone());
     let out_removed_tests = del_tests
         .into_iter()
         .map(|item| {
@@ -330,7 +467,15 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         .collect();
     let out_added_tests = add_tests_left.into_iter().map(|i| i.key).collect();
 
-    let (_, new_skips) = cancel_unchanged(rem_skips, add_skips, |i| i.key.clone());
+    findings.extend(rem.cases.lost_findings(
+        add.cases,
+        "go/deleted-test",
+        Language::Go,
+        &path,
+        "Go table test",
+    ));
+
+    let (_, new_skips) = cancel_unchanged(rem.skips, add.skips, |i| i.key.clone());
     for item in new_skips {
         findings.push(Finding {
             rule_id: "go/added-skip".to_string(),
@@ -343,7 +488,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         });
     }
 
-    let (rem_a_left, add_a_left) = cancel_unchanged(rem_asserts, add_asserts, |a| a.norm.clone());
+    let (rem_a_left, add_a_left) = cancel_unchanged(rem.asserts, add.asserts, |a| a.norm.clone());
     let mut added_equal_parts: Vec<(String, String, String)> = add_a_left
         .iter()
         .filter_map(|a| {
@@ -401,7 +546,10 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analyzer::{findings_in_section, findings_of_hunk};
     use crate::diff::parse_unified_diff;
+
+    const PATH: &str = "calc/add_test.go";
 
     #[test]
     fn flags_go_build_ignore_tags_in_test_files() {
@@ -492,5 +640,118 @@ index 1111111..2222222 100644
             .filter(|f| f.rule_id == "go/added-skip")
             .collect();
         assert_eq!(skips.len(), 1, "expected 1 subtest skip: {skips:?}");
+    }
+
+    #[test]
+    fn a_table_test_that_stays_with_fewer_rows_is_flagged() {
+        let test = "func TestAdd(t *testing.T) {";
+        let whole = " \ttests := []struct{ a, want int }{
+ \t\t{1, 2},
+-\t\t{3, 4},
+ \t}
+ \tfor _, tt := range tests {
+";
+        let end_only = " \t\t{0, 1},
+ \t\t{1, 2},
+-\t\t{3, 4},
+ \t}
+ 
+ \tfor _, tt := range tests {
+ \t\tt.Run(tt.name, func(t *testing.T) {
+";
+        let from_the_type = " \t\twant int
+ \t}{
+ \t\t{1, 2},
+-\t\t{3, 4},
+ \t\t{5, 6},
+ \t\t{7, 8},
+ \t\t{9, 10},
+";
+        let in_the_loop = " \tfor _, tt := range []struct{ a, want int }{
+-\t\t{3, 4},
+ \t\t{5, 6},
+ \t} {
+";
+        for hunk in [whole, end_only, from_the_type, in_the_loop] {
+            assert_eq!(
+                findings_in_section(PATH, test, hunk),
+                ["Error go/deleted-test {3, 4}"],
+                "{hunk}"
+            );
+        }
+
+        let rows = " \t{0, 1},
+ \t{1, 2},
+ \t{2, 3},
+-\t{3, 4},
+";
+        for end in ["", " }\n \n func TestAdd(t *testing.T) {\n"] {
+            assert_eq!(
+                findings_in_section(PATH, "var addTests = []struct {", &format!("{rows}{end}")),
+                ["Error go/deleted-test {3, 4}"],
+                "{end}"
+            );
+        }
+        let map = " func TestAdd(t *testing.T) {
+ \tcases := map[string]testCase{
+-\t\t\"three\": {3, 4},
+ \t\t\"five\":  {5, 6},
+ \t}
+";
+        assert_eq!(
+            findings_of_hunk(PATH, map),
+            ["Error go/deleted-test \"three\": {3, 4}"]
+        );
+    }
+
+    #[test]
+    fn edited_rows_and_other_lists_are_clean() {
+        let test = "func TestAdd(t *testing.T) {";
+        let edited = " \ttests := []struct{ a, want int }{
+-\t\t{3, 4},
++\t\t{3, 5},
+ \t}
+";
+        let expected = " \twant := []struct{ a, b int }{
+ \t\t{1, 2},
+-\t\t{3, 4},
+ \t}
+ \tprint([]struct{ a, b int }{
+-\t\t{3, 4},
+ \t\t{5, 6},
+ \t})
+";
+        let list_in_a_row = " \ttests := []struct{ in []struct{ a int } }{
+ \t\t{in: []struct{ a int }{
+ \t\t\t{1},
+-\t\t\t{3},
++\t\t\t{5}, {6},
+ \t\t}},
+ \t}
+";
+        let statements = " \t\tsetUp(t)
+-\t\tt.Log(\"ready\")
+ \t}
+ \tfor _, tt := range tests {
+";
+        for hunk in [edited, expected, list_in_a_row, statements] {
+            assert_eq!(findings_in_section(PATH, test, hunk), [""; 0], "{hunk}");
+        }
+        // The table of the section ended above the hunk.
+        let after_the_table = " // TestSub subtracts.
+ func TestSub(t *testing.T) {
+-\tt.Log(\"ready\")
+ \trun(t)
+ }
+-func TestMul(t *testing.T) {}
+";
+        assert_eq!(
+            findings_in_section(PATH, "var addTests = []struct {", after_the_table),
+            ["Error go/deleted-test func TestMul(...)"]
+        );
+        assert_eq!(
+            findings_of_hunk("calc/add.go", &expected.replace("want", "tests")),
+            [""; 0]
+        );
     }
 }

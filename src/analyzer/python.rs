@@ -1,6 +1,9 @@
 use anyhow::{Context, Result};
 use tree_sitter::{Node, Parser};
 
+use crate::analyzer::cases::{
+    closed, list_cases, reopened, unmatched, CaseKind, CaseRows, Cases, UNSEEN,
+};
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, file_contains_any, is_self_comparison, is_test_path,
     normalize_ws, touches_changed, FileAnalysis,
@@ -389,6 +392,58 @@ fn parse_parametrize_decorator(text: &str) -> Option<(String, bool)> {
     Some((argnames_key, is_empty))
 }
 
+/// Cases of a `@pytest.mark.parametrize(names, values)` decorator.
+fn parametrize_cases(decorator: Node<'_>, src: &[u8]) -> Option<(CaseKind, CaseRows)> {
+    let call = decorator.named_child(0)?;
+    let callee = call.child_by_field_name("function")?.utf8_text(src).ok()?;
+    if callee.rsplit('.').next() != Some("parametrize") {
+        return None;
+    }
+    let arguments = call.child_by_field_name("arguments")?;
+    let mut cursor = arguments.walk();
+    let mut positional = 0;
+    let values = arguments.named_children(&mut cursor).find_map(|arg| {
+        if arg.kind() == "keyword_argument" {
+            let name = arg.child_by_field_name("name")?.utf8_text(src).ok()?;
+            return arg
+                .child_by_field_name("value")
+                .filter(|_| name == "argvalues");
+        }
+        positional += usize::from(arg.kind() != "comment");
+        (positional == 2).then_some(arg)
+    })?;
+    let is_written_out = matches!(values.kind(), "list" | "tuple" | "set");
+    Some(list_cases(values, is_written_out, src))
+}
+
+/// Name of the test or class that a decorator stands on.
+fn decorated_name<'a>(decorator: Node<'_>, src: &'a [u8]) -> Option<&'a str> {
+    let definition = decorator.parent()?.child_by_field_name("definition")?;
+    definition.child_by_field_name("name")?.utf8_text(src).ok()
+}
+
+fn indent(line: &str) -> &str {
+    &line[..line.len() - line.trim_start().len()]
+}
+
+/// Start of a `@pytest.mark.parametrize` whose list the hunk only shows the end of: `])` with a test
+/// or another mark on the very next line.
+fn parametrize_head(snippet: &str) -> Option<String> {
+    let (closing, _) = unmatched(snippet, "#");
+    let line_of = |at: usize| snippet[..at].rsplit('\n').next().unwrap_or_default();
+    let end = (1..closing.len()).find(|&i| {
+        let (at, ch) = closing[i];
+        let next = snippet[at..].split('\n').nth(1).unwrap_or_default();
+        let is_decorated = ["def test", "async def test", "@pytest."]
+            .iter()
+            .any(|start| next.trim_start().starts_with(start));
+        (closing[i - 1].1, ch) == (']', ')') && is_decorated && indent(line_of(at)) == indent(next)
+    })?;
+    let indent = indent(line_of(closing[end].0));
+    let head = format!("{indent}@pytest.mark.parametrize(\"_\", [");
+    Some(reopened(&head, &closing[..end - 1]))
+}
+
 #[derive(Default)]
 struct PySideItems {
     tests: Vec<PyItem>,
@@ -399,6 +454,7 @@ struct PySideItems {
     broad_excepts: Vec<PyItem>,
     tolerances: Vec<PyTolerance>,
     parametrizes: Vec<PyParametrize>,
+    cases: Cases,
 }
 
 fn is_inside_conditional_guard(node: Node<'_>) -> bool {
@@ -422,12 +478,25 @@ fn extract_side_items(
         return;
     }
 
+    let mut padded = parametrize_head(snippet).unwrap_or_default() + snippet;
+    let (_, opening) = unmatched(&padded, "#");
+    let cut_line = opening
+        .first()
+        .and_then(|&(at, _)| padded[..at].rsplit('\n').next())
+        .filter(|l| l.trim_start().starts_with('@') && l.ends_with("parametrize"));
+
     // If a snippet ends with a `def ...:` or decorator with no body, append a dummy pass.
-    let mut padded = snippet.to_string();
     let last_non_empty = snippet.lines().rev().find(|l| !l.trim().is_empty());
-    if let Some(last) = last_non_empty {
-        if last.trim().starts_with('@') {
-            padded.push_str("def __tw_dummy__():\n    pass\n");
+    let test = |line: &str| {
+        let indent = indent(line);
+        format!("{indent}def {UNSEEN}():\n{indent}    pass\n")
+    };
+    if let Some(cut_line) = cut_line {
+        let end = format!("{}\n{}", closed(&opening), test(cut_line));
+        padded.push_str(&end);
+    } else if let Some(last) = last_non_empty {
+        if last.trim().starts_with(['@', ']', ')']) {
+            padded.push_str(&test(last));
         } else if last.trim().ends_with(':') {
             padded.push_str("    pass\n");
         }
@@ -459,6 +528,11 @@ fn extract_side_items(
                 continue;
             }
             "decorator" => {
+                if let (Some(cases), Some(name)) =
+                    (parametrize_cases(node, src), decorated_name(node, src))
+                {
+                    out.cases.add(name, cases, line_map, 0);
+                }
                 if let Some(line_no) = touches_changed(start_row, end_row, line_map, 0) {
                     if let Ok(text) = node.utf8_text(src) {
                         if is_skip_decorator(text) {
@@ -537,7 +611,7 @@ fn extract_side_items(
             "function_definition" => {
                 if let Some(name_node) = node.child_by_field_name("name") {
                     if let Ok(name) = name_node.utf8_text(src) {
-                        if name.starts_with("test_") && name != "__tw_dummy__" {
+                        if name.starts_with("test_") && name != UNSEEN {
                             if let Some(line_no) = touches_changed(
                                 name_node.start_position().row,
                                 name_node.end_position().row,
@@ -707,6 +781,14 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         })
         .collect();
     let out_added_tests = add_tests_left.into_iter().map(|i| i.key).collect();
+
+    findings.extend(rem.cases.lost_findings(
+        add.cases,
+        "python/deleted-test",
+        Language::Python,
+        &path,
+        "Python test function",
+    ));
 
     let (_, new_skips) = cancel_unchanged(rem.skips, add.skips, |i| i.key.clone());
     for item in new_skips {
@@ -979,5 +1061,84 @@ index 1111111..2222222 100644
             findings_of_hunk(path, subtest),
             ["Error python/assertion-weakened - assert add(n, 0) == n  + assert add(n, 0)"]
         );
+    }
+
+    #[test]
+    fn a_parametrized_test_that_stays_with_fewer_cases_is_flagged() {
+        let whole = " @pytest.mark.parametrize(\"a, b\", [
+     (1, 2),
+-    (3, 4),
+ ])
+ def test_adds(a, b):
+";
+        let end_only = "         (0, 1),
+         (1, 2),
+-        (3, 4),
+         pytest.param(5, 6, id=\"it's (big\"),
+     ])
+     def test_adds(self, a, b):
+";
+        let start_only = "     @pytest.mark.parametrize(
+         argnames=\"a, b\",
+         argvalues=[
+-            (3, 4),
+             (5, 6),
+             (7, 8),
+";
+        let without_test = " @pytest.mark.parametrize(\"a, b\", [
+-    (3, 4),
+     (5, 6),
+     (7, 8),
+ ])
+";
+        let one_line = "\
+-@pytest.mark.parametrize(\"a, b\", [(1, 2), (3, 4)])
++@pytest.mark.parametrize(\"a, b\", [(1, 2)])
+ def test_adds(a, b):
+";
+        for hunk in [whole, end_only, start_only, without_test, one_line] {
+            assert_eq!(
+                findings_of_hunk("tests/test_calc.py", hunk),
+                ["Error python/deleted-test (3, 4)"],
+                "{hunk}"
+            );
+        }
+    }
+
+    #[test]
+    fn edited_and_moved_parametrize_cases_are_clean() {
+        for change in [
+            "-    (3, 4),\n+    (3, 5),\n ])\n",
+            "-    (3, 4),\n+    *MORE_SUMS,\n ])\n",
+            "-    # (3, 4),\n ])\n",
+            "-], ids=[\"a\", \"b\"])\n+], ids=[\"a\"])\n",
+        ] {
+            let hunk = format!(
+                " @pytest.mark.parametrize(\"a, b\", [\n     (1, 2),\n{change} def test_adds(a, b):\n"
+            );
+            assert_eq!(
+                findings_of_hunk("tests/test_calc.py", &hunk),
+                [""; 0],
+                "{hunk}"
+            );
+        }
+        let moved = "\
+-@pytest.mark.parametrize(\"a, b\", [(1, 2), (3, 4)])
++@pytest.mark.parametrize(\"a, b\", SUMS)
+ def test_adds(a, b):
+";
+        let list_of_a_call = "         (1, 2),
+-        (3, 4),
+     ])
+ 
+ def test_adds():
+";
+        for hunk in [moved, list_of_a_call] {
+            assert_eq!(
+                findings_of_hunk("tests/test_calc.py", hunk),
+                [""; 0],
+                "{hunk}"
+            );
+        }
     }
 }

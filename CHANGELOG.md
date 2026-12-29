@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Lost cases of parameterized tests in Python, JS/TS, Go and PHP (`src/analyzer/cases.rs`):** `deleted-test` now flags a test that stays with fewer cases of `@pytest.mark.parametrize` (#219), `test.each([...])` / `it.each([...])` / `describe.each([...])` (#220), a Go table such as `tests := []struct{...}{...}` (#221) or `#[TestWith(...)]` (#222), also when the hunk shows only one end of the list. An edited case, or a list that moves to a variable or a data provider, stays clean. An `.each` table on the line of `test.each(` that changes is no longer a deleted test.
+
 ## [0.23.1] - 2026-12-29
 
 ### Added
