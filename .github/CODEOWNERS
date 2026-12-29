@@ -7,6 +7,7 @@
 /Dockerfile         @Echolonius
 /SECURITY.md        @Echolonius
 /docs/STABILITY.md  @Echolonius
+/docs/COMPLIANCE.md @Echolonius
 /schemas/           @Echolonius
 /benchmarks/        @Echolonius
 /scripts/check_sync.py @Echolonius

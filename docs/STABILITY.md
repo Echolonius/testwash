@@ -54,3 +54,4 @@ All core scanning remains offline, deterministic, and free of LLM/network calls.
 - Dependencies, licenses, bans, and sources are enforced in CI via `cargo-deny` (`deny.toml`).
 - Release artifacts include CycloneDX (`testwash.cdx.json`) and SPDX (`testwash.spdx.json`) SBOMs, `SHA256SUMS.txt`, and an attached provenance bundle (`multiple.intoto.jsonl`).
 - Diff parsing is continuously fuzzed via ClusterFuzzLite (`.github/workflows/cflite.yml`).
+- For regulatory mapping, integrity-only crypto export clarity, air-gapped builds, and GitHub-independent verification, see [`docs/COMPLIANCE.md`](COMPLIANCE.md).
