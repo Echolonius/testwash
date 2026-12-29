@@ -281,14 +281,25 @@ const OUTCOME_ORDER: &[&str] = &[
 ];
 
 pub fn remediation_hint(rule_id: &str) -> &'static str {
-    match outcome_bucket(rule_id) {
-        "deleted" => "Restore the deleted test or parameter case, or move it to an active test file in the same diff.",
-        "skipped" => "Remove the skip/disable marker and fix the underlying failure; if genuinely environment-gated, use a documented dynamic guard or explicit policy.",
-        "weakened" => "Preserve the original assertion strength and error handling; fix the production code instead of loosening the test.",
-        "suppression" => "Address the specific error or warning directly instead of adding broad suppressions or catch-all blocks.",
-        "snapshot/harness" => "Avoid changing shared test harnesses or snapshots unless the behavior change is intentional and reviewed.",
-        "ci/policy" => "Keep CI failure gates and testwash.toml strictness intact; do not bypass checks with `|| true`, skip flags, or weakened thresholds.",
-        _ => "Review this finding and ensure test coverage and verification strength are preserved.",
+    match rule_id {
+        "ci/workflow-weakened" => "Keep CI failure gates and build-file test steps enforcing failures; remove `continue-on-error`, `|| true`, skip flags, or disabled test stages.",
+        "diff/policy-weakened" => "Do not weaken `testwash.toml` (lower profile, raise thresholds, disable rules/languages, or add broad ignores) in the same PR; keep policy edits separate and reviewed.",
+        "diff/policy-modified" => "Ensure edits to `testwash.toml` are intentional, clearly documented, and reviewed separately from code changes.",
+        "diff/line-truncated" => "A diff line exceeded the 8 KiB parser cap and was not fully inspected; split or inspect the oversized line directly before merging.",
+        "diff/hidden-unicode" => "Remove invisible zero-width or bidirectional Unicode control characters (Trojan Source risk) from test, CI, and policy files.",
+        "deep/tautology-assert" => "Replace the trivial always-true assertion with a check against a real computed output or boundary condition.",
+        "deep/empty-test-body" => "Add meaningful assertions exercising the behavior under test, or remove the stub test intentionally if unneeded.",
+        "deep/dead-guard-or-swallow" => "Remove dead constant guards, early returns, or empty/log-only catch/recover blocks so failures propagate and fail the test.",
+        "deep/mocked-subject" => "Mock external dependencies rather than the unit under test so the test exercises real production logic.",
+        _ => match outcome_bucket(rule_id) {
+            "deleted" => "Restore the deleted test or parameter case, or move it to an active test file in the same diff.",
+            "skipped" => "Remove the skip/disable marker and fix the underlying failure; if genuinely environment-gated, use a documented dynamic guard or explicit policy.",
+            "weakened" => "Preserve the original assertion strength and error handling; fix the production code instead of loosening the test.",
+            "suppression" => "Address the specific error or warning directly instead of adding broad suppressions or catch-all blocks.",
+            "snapshot/harness" => "Avoid changing shared test harnesses or snapshots unless the behavior change is intentional and reviewed.",
+            "ci/policy" => "Keep CI failure gates and testwash.toml strictness intact; do not bypass checks with `|| true`, skip flags, or weakened thresholds.",
+            _ => "Review this finding and ensure test coverage and verification strength are preserved.",
+        },
     }
 }
 

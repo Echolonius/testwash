@@ -47,6 +47,12 @@ def main() -> int:
     if npm_pkg.get("version") != version:
         errors.append(f"wrappers/npm/package.json version is {npm_pkg.get('version')!r}, expected {version!r}")
 
+    root_pkg_path = REPO_ROOT / "package.json"
+    if root_pkg_path.exists():
+        root_pkg = json.loads(root_pkg_path.read_text(encoding="utf-8"))
+        if root_pkg.get("version") != version:
+            errors.append(f"package.json version is {root_pkg.get('version')!r}, expected {version!r}")
+
     pyproject = read_text("wrappers/pypi/pyproject.toml")
     if f'version = "{version}"' not in pyproject:
         errors.append(f'wrappers/pypi/pyproject.toml missing version = "{version}"')

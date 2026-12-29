@@ -49,3 +49,14 @@ python3 scripts/audit_oss_prs.py \
   --repos google/googletest,abseil/abseil-cpp,protocolbuffers/protobuf,grpc/grpc,BurntSushi/ripgrep,tokio-rs/tokio \
   --limit 5 --bin target/debug/testwash
 ```
+
+### Kotlin & Swift AST Analyzer Audit (2026-12-29, `v0.23.1`)
+
+| Repository | Clean / Audited | Flagged PRs | Rules Triggered |
+| --- | --- | --- | --- |
+| `square/okhttp` | 5 / 5 (100%) | — | None |
+| `ktorio/ktor` | 4 / 5 (80%) | `#6157` | `kotlin/assertion-weakened` (6), `kotlin/deleted-test` (3) |
+| `apple/swift-argument-parser` | 5 / 5 (100%) | — | None |
+| `swiftlang/swift-testing` | 5 / 5 (100%) | — | None |
+
+**Overall:** **19 / 20 clean (95.0%)** across Kotlin and Swift OSS repositories.

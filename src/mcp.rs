@@ -3,7 +3,8 @@ use std::io::{self, BufRead, Write};
 use anyhow::Result;
 use serde_json::{json, Value};
 
-use crate::analyze_diff_with_config;
+use crate::analyze_diff_with_config_and_baseline;
+use crate::baseline::Baseline;
 use crate::config::{Config, Profile};
 use crate::rules::RULES;
 
@@ -51,6 +52,10 @@ pub fn handle_mcp_request(line: &str) -> Option<Value> {
                                 "type": "string",
                                 "enum": ["fast", "standard", "strict"],
                                 "description": "Optional scan depth profile (default: standard)"
+                            },
+                            "baseline": {
+                                "type": "string",
+                                "description": "Optional path to a testwash baseline JSON file for ratchet mode"
                             }
                         }
                     }
@@ -61,6 +66,17 @@ pub fn handle_mcp_request(line: &str) -> Option<Value> {
                     "inputSchema": {
                         "type": "object",
                         "properties": {}
+                    }
+                },
+                {
+                    "name": "explain_rule",
+                    "description": "Return description, default severity, and remediation guidance for a single testwash rule ID.",
+                    "inputSchema": {
+                        "type": "object",
+                        "required": ["rule_id"],
+                        "properties": {
+                            "rule_id": { "type": "string", "description": "Exact rule ID (e.g. rust/added-ignore)" }
+                        }
                     }
                 }
             ]
@@ -104,7 +120,15 @@ fn handle_tool_call(params: &Value) -> std::result::Result<Value, (i32, String)>
                     _ => return Err((-32602, format!("invalid profile: {p}"))),
                 });
             }
-            let report = analyze_diff_with_config(diff, &cfg)
+            let baseline = if let Some(bpath) = args.get("baseline").and_then(Value::as_str) {
+                Some(
+                    Baseline::from_file(std::path::Path::new(bpath))
+                        .map_err(|e| (-32602, format!("invalid baseline `{bpath}`: {e:#}")))?,
+                )
+            } else {
+                None
+            };
+            let report = analyze_diff_with_config_and_baseline(diff, &cfg, baseline.as_ref())
                 .map_err(|e| (-32603, format!("analysis error: {e:#}")))?;
             let mut payload = serde_json::to_value(&report).map_err(|e| (-32603, e.to_string()))?;
             if let Some(arr) = payload.get_mut("findings").and_then(Value::as_array_mut) {
@@ -137,6 +161,29 @@ fn handle_tool_call(params: &Value) -> std::result::Result<Value, (i32, String)>
                 })
                 .collect();
             let text = serde_json::to_string_pretty(&rules).map_err(|e| (-32603, e.to_string()))?;
+            Ok(json!({
+                "content": [{ "type": "text", "text": text }],
+                "isError": false
+            }))
+        }
+        "explain_rule" => {
+            let rule_id = args
+                .get("rule_id")
+                .and_then(Value::as_str)
+                .ok_or((-32602, "missing string argument `rule_id`".to_string()))?;
+            let meta = RULES
+                .iter()
+                .find(|r| r.id == rule_id)
+                .ok_or((-32602, format!("unknown rule: {rule_id}")))?;
+            let detail = json!({
+                "id": meta.id,
+                "name": meta.name,
+                "default_severity": meta.default_severity.as_str(),
+                "description": meta.short_description,
+                "remediation": crate::output::remediation_hint(meta.id),
+            });
+            let text =
+                serde_json::to_string_pretty(&detail).map_err(|e| (-32603, e.to_string()))?;
             Ok(json!({
                 "content": [{ "type": "text", "text": text }],
                 "isError": false
@@ -182,7 +229,7 @@ mod tests {
 
         let tools =
             handle_mcp_request(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 2);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 3);
 
         assert!(
             handle_mcp_request(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
@@ -330,5 +377,38 @@ mod tests {
             .as_str()
             .expect("remediation hint in MCP check_diff output");
         assert!(hint.contains("skip/disable"), "unexpected hint: {hint}");
+    }
+
+    #[test]
+    fn mcp_explain_rule_returns_metadata_and_rejects_unknown_rule() {
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": {
+                "name": "explain_rule",
+                "arguments": { "rule_id": "diff/policy-weakened" }
+            }
+        });
+        let resp = handle_mcp_request(&req.to_string()).unwrap();
+        let text = resp["result"]["content"][0]["text"].as_str().unwrap();
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(parsed["id"], "diff/policy-weakened");
+        assert!(parsed["remediation"]
+            .as_str()
+            .unwrap()
+            .contains("testwash.toml"));
+
+        let bad = json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {
+                "name": "explain_rule",
+                "arguments": { "rule_id": "no/such-rule" }
+            }
+        });
+        let bad_resp = handle_mcp_request(&bad.to_string()).unwrap();
+        assert_eq!(bad_resp["error"]["code"], -32602);
     }
 }
