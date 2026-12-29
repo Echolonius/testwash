@@ -24,7 +24,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 | :---: | :---: | :---: | :---: |
 | **11 + CI & configs** | **62 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
 
-*Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · C/C++ · Ruby · PHP · GitHub Actions / GitLab CI / CircleCI / Buildkite / Azure Pipelines / Bitbucket Pipelines / Drone / Travis CI / Woodpecker YAML · `package.json` / `vitest` / `jest` / `pytest` configs*
+*Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · C/C++ · Ruby · PHP · GitHub Actions / GitLab CI / CircleCI / Buildkite / Azure Pipelines / Bitbucket Pipelines / Drone / Travis CI / Woodpecker / AppVeyor / Semaphore YAML · `package.json` / `vitest` / `jest` / `pytest` configs*
 
 ![testwash standalone offline HTML report showing findings across multiple languages](docs/report-preview.svg)
 
@@ -338,7 +338,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `php/deleted-test` | error | Deleted PHP PHPUnit test method (`function test*` / `#[Test]`), or `#[TestWith]` cases removed from a method that stays |
 | `php/added-skip` | error | Newly added PHP test skip (`markTestSkipped` / `markTestIncomplete`, Pest `->skip()` / `->only()` / `->todo()`), or as a warning a condition (`->skip($cond)`, `->skipOnWindows()`, `#[RequiresPhp]`) |
 | `php/assertion-weakened` | error | Removed or weakened PHP PHPUnit assertion (`$this->assert*` / `Assert::assert*`) |
-| `ci/workflow-weakened` | warning | Added `continue-on-error: true`, `allow_failure: true` / `when: never` (GitLab CI), `soft_fail: true` (Buildkite), `strategy: ignore` (Bitbucket), `failure: ignore` (Drone, Woodpecker), `allow_failures` (Travis CI), `\|\| true`, Maven `-DskipTests`, tests skipped in `pom.xml`, a Gradle script or a `Makefile` test target, a deleted Bazel test target or suite macro, or weakened `package.json` / `vitest` / `jest` / `pytest` / `nextest` config |
+| `ci/workflow-weakened` | warning | Added `continue-on-error: true`, `allow_failure: true` / `when: never` (GitLab CI), `soft_fail: true` (Buildkite), `strategy: ignore` (Bitbucket), `failure: ignore` (Drone, Woodpecker), `allow_failures` (Travis CI, AppVeyor), `test: off` (AppVeyor), `skip` with `when: "true"` (Semaphore), `testFailure = false` or a disabled test step (TeamCity), `\|\| true`, Maven `-DskipTests`, tests skipped in `pom.xml`, a Gradle script or a `Makefile`, `justfile` or `Taskfile.yml` test target, a deleted Bazel test target or suite macro, or weakened `package.json` / `vitest` / `jest` / `pytest` / `nextest` config |
 | `deep/tautology-assert` | error *(strict)* | Trivial tautology (`assert True`, `assert 1 == 1`, `assert_eq!(x, x)`, `assert.equal(1, 1)`, `expect(true).toBe(true)`, `assertThat(true).isTrue()`, `true.Should().BeTrue()`) |
 | `deep/empty-test-body` | error *(strict)* | Empty or pass-only test body across Rust, Python, JS/TS, Go, Java, C#, Ruby, and PHP |
 | `deep/mocked-subject` | warning *(strict)* | Test newly mocks/stubs a target matching the file's subject name with a hardcoded return value |

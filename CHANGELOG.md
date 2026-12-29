@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Lost cases of parameterized tests in Python, JS/TS, Go and PHP (`src/analyzer/cases.rs`):** `deleted-test` now flags a test that stays with fewer cases of `@pytest.mark.parametrize` (#219), `test.each([...])` / `it.each([...])` / `describe.each([...])` (#220), a Go table such as `tests := []struct{...}{...}` (#221) or `#[TestWith(...)]` (#222), also when the hunk shows only one end of the list. An edited case, or a list that moves to a variable or a data provider, stays clean. An `.each` table on the line of `test.each(` that changes is no longer a deleted test.
+- **TeamCity, AppVeyor, Semaphore, Task and just (`src/analyzer/ci.rs`):** `ci/workflow-weakened` now scans the Kotlin DSL under `.teamcity/` (`testFailure = false`, `nonZeroExitCode = false`, and `enabled = false` in a step that tests) (#224), `appveyor.yml` (`test: off`, `allow_failures`) (#225), `.semaphore/*.yml` (`skip` with `when: "true"`, `run` with `when: "false"`) (#226), and the test recipes of a `justfile` and test tasks of a `Taskfile.yml` (a `-` prefix, `ignore_error: true`) (#227), each also for `|| true` and the other shell bypasses. `diff/hidden-unicode` covers these files too.
 
 ## [0.23.1] - 2026-12-29
 
