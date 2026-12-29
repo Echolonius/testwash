@@ -165,6 +165,9 @@ pub fn is_test_config_path(path: &str) -> bool {
         || filename.ends_with(".mk")
         || filename.ends_with(".bzl")
         || filename.ends_with(".jenkinsfile")
+        || crate::analyzer::ci::is_justfile_name(filename)
+        || crate::analyzer::ci::is_taskfile_name(filename)
+        || crate::analyzer::ci::is_teamcity_path(&lower)
 }
 
 pub fn is_snapshot_path(path: &str) -> bool {

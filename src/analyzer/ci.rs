@@ -12,6 +12,8 @@ enum Provider {
     Drone,
     Travis,
     Woodpecker,
+    AppVeyor,
+    Semaphore,
 }
 
 impl Provider {
@@ -38,6 +40,10 @@ impl Provider {
             Some(Self::Travis)
         } else if is_yaml && (norm.contains("/.woodpecker/") || norm.contains("/.woodpecker.y")) {
             Some(Self::Woodpecker)
+        } else if norm.ends_with("/appveyor.yml") || norm.ends_with("/.appveyor.yml") {
+            Some(Self::AppVeyor)
+        } else if is_yaml && norm.contains("/.semaphore/") {
+            Some(Self::Semaphore)
         } else {
             None
         }
@@ -54,6 +60,8 @@ impl Provider {
             Self::Drone => "Drone CI pipeline",
             Self::Travis => "Travis CI config",
             Self::Woodpecker => "Woodpecker CI workflow",
+            Self::AppVeyor => "AppVeyor config",
+            Self::Semaphore => "Semaphore pipeline",
         }
     }
 }
@@ -128,7 +136,12 @@ fn is_weakening_ci_line(provider: Provider, line: &str) -> Option<&'static str> 
                 return Some("failure: ignore");
             }
             // The value is a list of jobs, mostly on the lines below.
-            (Provider::Travis, "allow_failures") if v != "[]" => return Some("allow_failures"),
+            (Provider::Travis | Provider::AppVeyor, "allow_failures") if v != "[]" => {
+                return Some("allow_failures");
+            }
+            (Provider::AppVeyor, "test") if matches!(v, "off" | "false" | "no") => {
+                return Some("test: off");
+            }
             _ => {}
         }
         if key_t == "if"
@@ -143,6 +156,31 @@ fn is_weakening_ci_line(provider: Provider, line: &str) -> Option<&'static str> 
         }
     }
     weakening_command(&lower)
+}
+
+/// Semaphore: a block that every run skips, `skip: { when: "true" }` or `run: { when: "false" }`,
+/// also with `when` on its own line.
+fn is_skipped_block(lines: &[DiffLine], at: usize) -> Option<&'static str> {
+    let compact = |line: &str| {
+        let code = strip_yaml_comment(line).to_ascii_lowercase();
+        code.replace([' ', '"', '\'', '{', '}'], "")
+    };
+    let column = |line: &str| line.len() - line.trim_start().len();
+    let line = &lines[at].content;
+    let mut entry = compact(line);
+    if entry.starts_with("when:") {
+        let parent = lines[..at]
+            .iter()
+            .rev()
+            .filter(|dl| dl.kind != LineKind::Removed)
+            .find(|dl| !compact(&dl.content).is_empty() && column(&dl.content) < column(line))?;
+        entry.insert_str(0, &compact(&parent.content));
+    }
+    match entry.trim_start_matches('-') {
+        "skip:when:true" => Some("skip: { when: \"true\" }"),
+        "run:when:false" => Some("run: { when: \"false\" }"),
+        _ => None,
+    }
 }
 
 /// A shell command, in lower case, that hides a failure or leaves tests out.
@@ -202,11 +240,14 @@ pub fn analyze(file: &FileDiff) -> Vec<Finding> {
 
     let mut findings = Vec::new();
     for hunk in &file.hunks {
-        for dl in &hunk.lines {
+        for (at, dl) in hunk.lines.iter().enumerate() {
             if dl.kind != LineKind::Added {
                 continue;
             }
-            if let Some(pattern) = is_weakening_ci_line(provider, &dl.content) {
+            let skipped = matches!(provider, Provider::Semaphore)
+                .then(|| is_skipped_block(&hunk.lines, at))
+                .flatten();
+            if let Some(pattern) = skipped.or_else(|| is_weakening_ci_line(provider, &dl.content)) {
                 findings.push(Finding {
                     rule_id: "ci/workflow-weakened".to_string(),
                     severity: Severity::Warning,
@@ -323,10 +364,16 @@ struct BuildScope {
     blocks: Vec<GradleBlock>,
     /// Gradle: whether the last expression selects test tasks. A `.` goes on from it.
     selects_tests: bool,
-    /// Make: whether a recipe line here belongs to a test target.
+    /// Make, just and Task: whether a recipe line here belongs to a test target.
     in_test_target: bool,
-    /// Make: a recipe line that ended with `\`, and whether it was weakened by then.
+    /// Make and just: a recipe line that ended with `\`, and whether it was weakened by then.
     open_recipe: Option<(String, bool)>,
+    /// Task: the keys around this line, each with its column.
+    keys: Vec<(usize, String)>,
+    /// Task: the column that a text of several lines stands behind, and whether it is a command.
+    open_text: Option<(usize, bool)>,
+    /// Task: whether the last command runs tests.
+    ran_tests: bool,
     /// Jenkins: the open blocks.
     pipeline: Vec<PipelineBlock>,
     /// Jenkins: the statement so far. One with an open `(` goes on in the next line.
@@ -470,12 +517,10 @@ impl BuildScope {
     }
 
     fn make(&mut self, line: &str) -> Option<&'static str> {
-        let mut was_weakened = false;
-        let recipe = if let Some((start, weakened)) = self.open_recipe.take() {
-            was_weakened = weakened;
-            format!("{start} {}", line.trim_start())
+        let recipe = if self.open_recipe.is_some() {
+            line
         } else if let Some(recipe) = line.strip_prefix('\t') {
-            recipe.to_string()
+            recipe
         } else if line.starts_with([' ', '#']) {
             return None;
         } else {
@@ -484,13 +529,115 @@ impl BuildScope {
                 return None;
             }
             self.in_test_target = targets.split_whitespace().any(is_make_test_target);
-            rest.split_once(';')?.1.to_string()
+            rest.split_once(';')?.1
+        };
+        self.recipe_line(recipe)
+    }
+
+    fn just(&mut self, line: &str) -> Option<&'static str> {
+        if self.open_recipe.is_some() || line.starts_with([' ', '\t']) {
+            return self.recipe_line(line.trim_start());
+        }
+        // `test-unit *args: build`. A `[` opens an attribute, `:=` assigns.
+        let (header, rest) = line.split_once(':')?;
+        if !line.starts_with(['#', '[']) && !rest.starts_with('=') {
+            let name = header.trim_start_matches('@').split_whitespace().next();
+            self.in_test_target = name.is_some_and(is_make_test_target);
+        }
+        None
+    }
+
+    fn recipe_line(&mut self, line: &str) -> Option<&'static str> {
+        let (recipe, was_weakened) = match self.open_recipe.take() {
+            Some((start, weakened)) => (format!("{start} {}", line.trim_start()), weakened),
+            None => (line.to_string(), false),
         };
         let found = weakening_recipe(&recipe);
         if let Some(start) = recipe.strip_suffix('\\') {
             self.open_recipe = Some((start.trim_end().to_string(), found.is_some()));
         }
         found.filter(|_| self.in_test_target && !was_weakened)
+    }
+
+    /// A Taskfile. Only what a task runs is read: `cmd`, `cmds` and the short forms
+    /// `test: <command>` and `test: [<command>]`.
+    fn taskfile(&mut self, line: &str) -> Option<&'static str> {
+        let code = strip_yaml_comment(line);
+        if code.is_empty() {
+            return None;
+        }
+        let mut column = line.len() - line.trim_start().len();
+        if let Some((above, is_command)) = self.open_text {
+            if column > above {
+                return if is_command {
+                    self.task_command(code)
+                } else {
+                    None
+                };
+            }
+            self.open_text = None;
+        }
+        let item = code
+            .strip_prefix('-')
+            .filter(|item| item.is_empty() || item.starts_with(' '));
+        // The items of a list may stand in the column of its key.
+        self.keys
+            .retain(|(above, _)| *above < column || (item.is_some() && *above == column));
+        let entry = item.unwrap_or(code).trim_start();
+        if item.is_some() {
+            self.ran_tests = false;
+        }
+        let mut value = entry;
+        if let Some((key, rest)) = yaml_entry(entry) {
+            column += code.len() - entry.len();
+            self.keys.push((column, key.to_string()));
+            value = rest;
+        }
+
+        let (is_task_list, path) = match self.keys.as_slice() {
+            [(_, tasks), path @ ..] if tasks == "tasks" => (true, path),
+            [(0, _), ..] => return None,
+            path => (false, path),
+        };
+        // A hunk that starts inside a task shows its properties and not its name.
+        let task = path.first().filter(|(_, key)| !is_task_property(key));
+        self.in_test_target = task.is_some_and(|(_, name)| is_make_test_target(name));
+        if path.len() == 1 && task.is_some() {
+            self.ran_tests = false;
+        }
+        let is_command = match path.last() {
+            Some((_, key)) if matches!(key.as_str(), "cmd" | "cmds") => true,
+            Some((_, key)) if key == "ignore_error" => {
+                let counts = value == "true" && (self.in_test_target || self.ran_tests);
+                return counts.then_some("ignore_error: true");
+            }
+            Some((_, key)) if key == "task" => {
+                self.ran_tests = is_make_test_target(value);
+                false
+            }
+            Some(_) => is_task_list && task.is_some() && path.len() == 1,
+            None => item.is_some(),
+        };
+        if value.starts_with(['|', '>']) {
+            self.open_text = Some((column, is_command));
+            return None;
+        }
+        let command = value.trim_matches(['[', ']', '"', '\'', ' ']);
+        if !is_command || command.is_empty() {
+            return None;
+        }
+        self.task_command(command)
+    }
+
+    /// Outside a test task, only a test command that cannot fail counts.
+    fn task_command(&mut self, command: &str) -> Option<&'static str> {
+        let lower = command.to_ascii_lowercase();
+        self.ran_tests |= shell_commands(&lower).any(runs_tests);
+        if self.in_test_target {
+            weakening_recipe(command).filter(|_| !starts_with_cleanup(&lower))
+        } else {
+            swallowed_test_command(&lower)
+        }
     }
 
     fn jenkins(&mut self, line: &str) -> Option<&'static str> {
@@ -616,16 +763,32 @@ impl BuildScope {
     /// fail counts.
     fn shell_step(&self, script: &str) -> Option<&'static str> {
         let code = strip_yaml_comment(script).to_ascii_lowercase();
-        let pattern = weakening_command(&code)?;
-        let mut commands = code.split(['|', ';', '&']).map(str::trim);
         let in_test_stage = self.pipeline.last().and_then(|block| block.in_test_stage);
-        let counts = if in_test_stage == Some(false) {
-            pattern.starts_with(['|', ';']) && commands.any(runs_tests)
-        } else {
-            !commands.next().is_some_and(is_cleanup)
-        };
-        counts.then_some(pattern)
+        weakened_script(&code, in_test_stage)
     }
+}
+
+/// A line of a shell script, in lower case, by whether the step around it tests, if that is known.
+fn weakened_script(code: &str, is_test: Option<bool>) -> Option<&'static str> {
+    if is_test == Some(false) {
+        swallowed_test_command(code)
+    } else {
+        weakening_command(code).filter(|_| !starts_with_cleanup(code))
+    }
+}
+
+/// `cargo test || true`, whatever the step around it is for.
+fn swallowed_test_command(code: &str) -> Option<&'static str> {
+    weakening_command(code)
+        .filter(|pattern| pattern.starts_with(['|', ';']) && shell_commands(code).any(runs_tests))
+}
+
+fn shell_commands(code: &str) -> impl Iterator<Item = &str> {
+    code.split(['|', ';', '&']).map(str::trim)
+}
+
+fn starts_with_cleanup(code: &str) -> bool {
+    shell_commands(code).next().is_some_and(is_cleanup)
 }
 
 /// Where a Groovy string ends, given the text after its opening quote.
@@ -751,9 +914,9 @@ fn is_gradle_test_predicate(condition: &str) -> bool {
             .any(is_test_task_name)
 }
 
-/// `test`, `unit-test` or `test_all`, but not `test-clean` or `test-deps`, whose recipes run no test.
+/// `test`, `unit-test` or `test:all`, but not `test-clean` or `test-deps`, which run no test.
 fn is_make_test_target(name: &str) -> bool {
-    let parts = || name.split(['-', '_', '.', '/']);
+    let parts = || name.split(['-', '_', '.', '/', ':']);
     parts().any(|part| matches!(part, "test" | "tests"))
         && parts().all(|part| {
             matches!(
@@ -761,6 +924,153 @@ fn is_make_test_target(name: &str) -> bool {
                 "test" | "tests" | "unit" | "integration" | "e2e" | "all" | "ci"
             )
         })
+}
+
+/// The key and the value of `key: value`. The key itself may hold a `:`, as in `test:unit: ...`.
+fn yaml_entry(code: &str) -> Option<(&str, &str)> {
+    let key_from = match code.chars().next()? {
+        quote @ ('"' | '\'') => 2 + code[1..].find(quote)?,
+        _ => 0,
+    };
+    let colon = code[key_from..]
+        .find(": ")
+        .map(|at| key_from + at)
+        .or_else(|| code.ends_with(':').then(|| code.len() - 1))?;
+    let key = code[..colon].trim().trim_matches(['"', '\'']);
+    Some((key, code[colon + 1..].trim()))
+}
+
+/// The properties of a task and of a command in a Taskfile.
+fn is_task_property(key: &str) -> bool {
+    matches!(
+        key,
+        "aliases"
+            | "cmd"
+            | "cmds"
+            | "defer"
+            | "deps"
+            | "desc"
+            | "dir"
+            | "dotenv"
+            | "env"
+            | "for"
+            | "generates"
+            | "if"
+            | "ignore_error"
+            | "interactive"
+            | "internal"
+            | "label"
+            | "method"
+            | "platforms"
+            | "preconditions"
+            | "prefix"
+            | "prompt"
+            | "requires"
+            | "run"
+            | "set"
+            | "shopt"
+            | "silent"
+            | "sources"
+            | "status"
+            | "summary"
+            | "task"
+            | "timeout"
+            | "vars"
+            | "watch"
+    )
+}
+
+/// TeamCity's Kotlin DSL: a build that passes with failed tests, a test step that is off, and the
+/// shell commands of a step. `enabled = false` may stand before or after what says that a step
+/// tests, so the lines around it are read too.
+fn is_weakening_teamcity_line(lines: &[DiffLine], at: usize) -> Option<&'static str> {
+    let is_comment = |line: &str| {
+        let line = line.trim_start();
+        line.starts_with("//") || line.starts_with("/*") || line.starts_with('*')
+    };
+    let line = lines[at].content.trim();
+    if is_comment(line) {
+        return None;
+    }
+    let assigns_false = |property: &str| {
+        line.match_indices(property).any(|(from, _)| {
+            let value = line[from + property.len()..].trim_start();
+            !line[..from].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                && value
+                    .strip_prefix('=')
+                    .is_some_and(|value| value.trim_start().starts_with("false"))
+        })
+    };
+    if assigns_false("testFailure") {
+        return Some("testFailure = false");
+    }
+    if assigns_false("nonZeroExitCode") {
+        return Some("nonZeroExitCode = false");
+    }
+
+    let mut text = String::new();
+    let mut here = 0;
+    for (i, dl) in lines.iter().enumerate() {
+        if i == at {
+            // In `script { ... }` on one line, the step is the block that this line opens.
+            let from = dl.content.find("enabled");
+            let from = from.or_else(|| dl.content.find('{').map(|brace| brace + 1));
+            here = text.len() + from.unwrap_or(0);
+        }
+        if dl.kind != LineKind::Removed && !is_comment(&dl.content) {
+            text.push_str(&dl.content);
+            text.push('\n');
+        }
+    }
+    let is_test = teamcity_step_runs_tests(&text, here);
+    if assigns_false("enabled") {
+        return (is_test == Some(true)).then_some("enabled = false");
+    }
+    let script = line.split_once('"').map_or(line, |(_, script)| script);
+    let script = strip_yaml_comment(script.trim_start_matches('"')).to_ascii_lowercase();
+    weakened_script(&script, is_test)
+}
+
+/// Whether the block around `at` is a step that tests: by its name, else by its runner
+/// (`dotnetTest { ... }`), its tasks or goals, or its commands. None when nothing says so.
+fn teamcity_step_runs_tests(text: &str, at: usize) -> Option<bool> {
+    let mut depth = 0;
+    let start = text[..at].rfind(|c: char| {
+        depth += i32::from(c == '}') - i32::from(c == '{');
+        depth < 0
+    });
+    let mut depth = 0;
+    let end = text[at..].find(|c: char| {
+        depth += i32::from(c == '{') - i32::from(c == '}');
+        depth < 0
+    });
+    let head = &text[..start.unwrap_or(0)];
+    let runner = head.rsplit(['\n', '{', '}', ';']).next().unwrap_or("");
+    let block = &text[start.map_or(0, |start| start + 1)..end.map_or(text.len(), |end| at + end)];
+
+    let mut is_test = ["test", "nunit", "xunit"]
+        .iter()
+        .any(|word| runner.to_ascii_lowercase().contains(word));
+    for statement in block.split(['\n', ';']) {
+        let (key, value) = match statement.split_once(" = ") {
+            Some((key, value)) if key.trim().bytes().all(|b| b.is_ascii_alphanumeric()) => {
+                (key.trim(), value)
+            }
+            _ => ("", statement),
+        };
+        let value = value.trim().trim_matches(['"', ' ']);
+        if key == "name" {
+            if let Some(by_name) = stage_runs_tests(value) {
+                return Some(by_name);
+            }
+        }
+        is_test |= matches!(key, "tasks" | "goals")
+            && value
+                .split_whitespace()
+                .any(|task| is_test_task_name(task.rsplit(':').next().unwrap_or("")));
+        is_test |= shell_commands(&value.to_ascii_lowercase()).any(runs_tests);
+    }
+    is_test.then_some(true)
 }
 
 fn weakening_recipe(recipe: &str) -> Option<&'static str> {
@@ -792,8 +1102,8 @@ fn runs_tests(command: &str) -> bool {
 
 /// Inspect test-runner configuration files (`package.json`, `vitest.config.*`,
 /// `jest.config.*`, `pytest.ini`, `pyproject.toml`, `setup.cfg`, `tox.ini`, `nextest.toml`) and
-/// build files (`BUILD`, `pom.xml`, `*.gradle`, `*.gradle.kts`, `Makefile`, `*.mk`) for edits
-/// that silently skip or gut the test suite.
+/// build files (`BUILD`, `pom.xml`, `*.gradle`, `*.gradle.kts`, `Makefile`, `*.mk`, `justfile`,
+/// `Taskfile.yml`, `.teamcity/*.kts`) for edits that silently skip or gut the test suite.
 pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
     let norm = file.path().replace('\\', "/").to_ascii_lowercase();
     let filename = norm.rsplit('/').next().unwrap_or(&norm);
@@ -807,7 +1117,10 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         MavenPom,
         Gradle,
         Makefile,
+        Justfile,
+        Taskfile,
         Jenkinsfile,
+        TeamCity,
     }
 
     let kind = if filename == "package.json" {
@@ -835,6 +1148,12 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         Kind::Makefile
     } else if filename == "jenkinsfile" || filename.ends_with(".jenkinsfile") {
         Kind::Jenkinsfile
+    } else if is_justfile_name(filename) {
+        Kind::Justfile
+    } else if is_taskfile_name(filename) {
+        Kind::Taskfile
+    } else if is_teamcity_path(&norm) {
+        Kind::TeamCity
     } else {
         return Vec::new();
     };
@@ -848,11 +1167,13 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
             Kind::MavenPom => scope.maven(line),
             Kind::Gradle => scope.gradle(line),
             Kind::Makefile => scope.make(line),
+            Kind::Justfile => scope.just(line),
+            Kind::Taskfile => scope.taskfile(line),
             Kind::Jenkinsfile => scope.jenkins(line),
             _ => None,
         };
         read_build_line(&hunk.section);
-        for dl in &hunk.lines {
+        for (at, dl) in hunk.lines.iter().enumerate() {
             let weakened_build = if dl.kind == LineKind::Removed {
                 None
             } else {
@@ -875,9 +1196,13 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
                 Kind::PytestConfig => is_weakening_pytest_config_line(&dl.content),
                 Kind::Nextest => is_weakening_nextest_line(&dl.content, &hunk.lines),
                 Kind::BazelBuild => is_weakening_bazel_line(&dl.content),
-                Kind::MavenPom | Kind::Gradle | Kind::Makefile | Kind::Jenkinsfile => {
-                    weakened_build
-                }
+                Kind::TeamCity => is_weakening_teamcity_line(&hunk.lines, at),
+                Kind::MavenPom
+                | Kind::Gradle
+                | Kind::Makefile
+                | Kind::Justfile
+                | Kind::Taskfile
+                | Kind::Jenkinsfile => weakened_build,
             };
             if let Some(pattern) = matched {
                 findings.push(Finding {
@@ -909,6 +1234,19 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// These take a path or a file name in lower case.
+pub(crate) fn is_justfile_name(filename: &str) -> bool {
+    filename == "justfile" || filename.ends_with(".justfile") || filename.ends_with(".just")
+}
+
+pub(crate) fn is_taskfile_name(filename: &str) -> bool {
+    filename.starts_with("taskfile.") && (filename.ends_with(".yml") || filename.ends_with(".yaml"))
+}
+
+pub(crate) fn is_teamcity_path(path: &str) -> bool {
+    format!("/{path}").contains("/.teamcity/") && (path.ends_with(".kts") || path.ends_with(".kt"))
 }
 
 fn is_bazel_test_rule_start(code: &str) -> bool {
@@ -1885,5 +2223,301 @@ index 1111111..2222222 100644
             "}",
         ];
         assert_eq!(added_config("Jenkinsfile", &benign), [""; 0]);
+    }
+
+    #[test]
+    fn appveyor_flags_tests_that_are_off_or_may_fail() {
+        let added = [
+            "test: off",
+            "test: 'false' # flaky",
+            "  allow_failures:",
+            "  - pytest || true",
+            "  - cmd: npm test || exit 0",
+        ];
+        let expected = [
+            "test: off",
+            "test: off",
+            "allow_failures",
+            "|| true",
+            "|| exit 0",
+        ]
+        .map(|pattern| format!("AppVeyor config weakened with `{pattern}`"));
+        for path in ["appveyor.yml", ".appveyor.yml", "ci/appveyor.yml"] {
+            assert_eq!(ci_patterns(path, &added), expected, "{path}");
+        }
+        let benign = [
+            "test:",
+            "  assemblies: out/*.Tests.dll",
+            "build: off",
+            "# test: off",
+            "  allow_failures: []",
+            "  fast_finish: true",
+        ];
+        assert_eq!(ci_patterns("appveyor.yml", &benign), [""; 0]);
+        assert_eq!(ci_patterns("docs/my-appveyor.yml", &added), [""; 0]);
+    }
+
+    #[test]
+    fn semaphore_flags_swallowed_failures_and_blocks_that_never_run() {
+        let added = [
+            "blocks:",
+            "  - name: Unit tests",
+            "    skip:",
+            "      # flaky",
+            "      when: \"true\"",
+            "    task:",
+            "      jobs:",
+            "        - commands:",
+            "            - bundle exec rspec || true",
+            "  - name: E2E",
+            "    run:",
+            "      when: 'false'",
+            "  - skip: { when: \"true\" }",
+        ];
+        let expected = [
+            "skip: { when: \"true\" }",
+            "|| true",
+            "run: { when: \"false\" }",
+            "skip: { when: \"true\" }",
+        ]
+        .map(|pattern| format!("Semaphore pipeline weakened with `{pattern}`"));
+        for path in [".semaphore/semaphore.yml", ".semaphore/nightly/e2e.yaml"] {
+            assert_eq!(ci_patterns(path, &added), expected, "{path}");
+        }
+        let benign = [
+            "    skip:",
+            "      when: \"branch != 'main'\"",
+            "    run:",
+            "      when: \"true\"",
+            "auto_cancel:",
+            "  running:",
+            "    when: \"true\"",
+            "fail_fast:",
+            "  stop:",
+            "    when: \"true\"",
+            "    # when: \"false\"",
+        ];
+        assert_eq!(ci_patterns(".semaphore/semaphore.yml", &benign), [""; 0]);
+        assert_eq!(ci_patterns("semaphore/semaphore.yml", &added), [""; 0]);
+    }
+
+    #[test]
+    fn justfile_flags_a_test_recipe_that_cannot_fail() {
+        let added = [
+            "set shell := [\"bash\", \"-c\"]",
+            "[group('ci')]",
+            "@test-unit *args='-q': build",
+            "    cargo test {{args}} || true",
+            "    -pytest",
+            "  @-npm test",
+            "test:",
+            "\tgo test ./... \\",
+            "\t  || exit 0",
+            "",
+            "    @true",
+        ];
+        let expected = [
+            "4: || true",
+            "5: -",
+            "6: -",
+            "9: || exit 0",
+            "11: no-op recipe",
+        ];
+        for path in ["justfile", "Justfile", ".justfile", "ci/rust.just"] {
+            assert_eq!(added_config(path, &added), expected, "{path}");
+        }
+        assert_eq!(
+            config_patterns(
+                "justfile",
+                "@@ -12,2 +12,2 @@ test: build\n     echo running\n-    go test ./...\n+    -go test ./...\n"
+            ),
+            ["13: -"]
+        );
+        let benign = [
+            "test := \"cargo test || true\"",
+            "clean:",
+            "    -rm -rf target || true",
+            "test-clean:",
+            "    rm -rf out || true",
+            "test: build",
+            "    # cargo test || true",
+            "    -rm -rf test",
+            "    cargo test --locked",
+            "lint: test",
+            "    -cargo clippy",
+        ];
+        assert_eq!(added_config("justfile", &benign), [""; 0]);
+    }
+
+    #[test]
+    fn taskfile_flags_a_test_task_that_cannot_fail() {
+        let added = [
+            "version: '3'",
+            "tasks:",
+            "  test:unit:",
+            "    desc: Runs the tests",
+            "    ignore_error: true",
+            "    cmds:",
+            "      - go test ./... || true",
+            "      - cmd: \"pytest || exit 0\"",
+            "      - |",
+            "        set +e",
+            "        npm test",
+            "      - cmd: ./check.sh",
+            "        ignore_error: true",
+            "  \"test\": cargo test || true",
+            "  test-e2e:",
+            "    - 'true'",
+            "  ci:",
+            "    cmds:",
+            "    - cargo test || true",
+            "    - cmd: cargo test",
+            "      ignore_error: true",
+            "    - task: test:unit",
+            "      ignore_error: true",
+            "  test-all:",
+            "    cmds: [npm test || true]",
+        ];
+        let expected = [
+            "5: ignore_error: true",
+            "7: || true",
+            "8: || exit 0",
+            "10: set +e",
+            "13: ignore_error: true",
+            "14: || true",
+            "16: no-op recipe",
+            "19: || true",
+            "21: ignore_error: true",
+            "23: ignore_error: true",
+            "25: || true",
+        ];
+        for path in ["Taskfile.yml", "taskfile.yaml", "ci/Taskfile.dist.yml"] {
+            assert_eq!(added_config(path, &added), expected, "{path}");
+        }
+        // The name of the task is above the hunk.
+        assert_eq!(
+            config_patterns(
+                "Taskfile.yml",
+                "@@ -30,2 +30,4 @@ tasks:\n       - go vet ./...\n+      - go test ./... || true\n+      - ./check.sh || true\n     silent: true\n"
+            ),
+            ["31: || true"]
+        );
+    }
+
+    #[test]
+    fn taskfile_edits_that_keep_the_tests_stay_clean() {
+        let benign = [
+            "vars:",
+            "  test: cargo test || true",
+            "tasks:",
+            "  test:",
+            "    desc: Runs the tests || true",
+            "    summary: |",
+            "      cargo test || true",
+            "    vars:",
+            "      FILES: { sh: \"ls || true\" }",
+            "    preconditions:",
+            "      - sh: test -f .env || true",
+            "    cmds:",
+            "      # - cargo test || true",
+            "      - docker rm -f db || true",
+            "      - cmd: cargo test",
+            "        ignore_error: false",
+            "      - defer: ./stop.sh || true",
+            "  lint:",
+            "    ignore_error: true",
+            "    cmds:",
+            "      - cargo clippy || true",
+            "      - cmd: cargo fmt",
+            "        ignore_error: true",
+            "  test-clean: rm -rf out || true",
+        ];
+        assert_eq!(added_config("Taskfile.yml", &benign), [""; 0]);
+        assert_eq!(
+            added_config("docs/tasks.yml", &["test: go test || true"]),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn teamcity_flags_disabled_test_steps_and_ignored_failures() {
+        let added = [
+            "object Build : BuildType({",
+            "  steps {",
+            "    script {",
+            "      enabled = false",
+            "      name = \"Unit tests\"",
+            "      scriptContent = \"./ci/check.sh\"",
+            "    }",
+            "    gradle {",
+            "      tasks = \"clean :app:test\"",
+            "      enabled = false",
+            "    }",
+            "    dotnetTest { projects = \"App.sln\"; enabled = false }",
+            "    script {",
+            "      scriptContent = \"\"\"",
+            "        npm ci",
+            "        CI=1 npm test || true",
+            "      \"\"\".trimIndent()",
+            "      conditions { equals(\"a\", \"b\") }",
+            "      enabled = false",
+            "    }",
+            "    script { scriptContent = \"pytest || exit 0\" }",
+            "  }",
+            "  failureConditions {",
+            "    testFailure = false",
+            "    nonZeroExitCode=false",
+            "  }",
+            "})",
+        ];
+        let expected = [
+            "4: enabled = false",
+            "10: enabled = false",
+            "12: enabled = false",
+            "16: || true",
+            "19: enabled = false",
+            "21: || exit 0",
+            "24: testFailure = false",
+            "25: nonZeroExitCode = false",
+        ];
+        for path in [".teamcity/settings.kts", "app/.teamcity/builds/Test.kt"] {
+            assert_eq!(added_config(path, &added), expected, "{path}");
+        }
+    }
+
+    #[test]
+    fn teamcity_edits_that_keep_the_tests_stay_clean() {
+        let benign = [
+            "steps {",
+            "  script {",
+            "    name = \"Unit tests\"",
+            "    scriptContent = \"npm test\"",
+            "    enabled = true",
+            "    // enabled = false",
+            "  }",
+            "  script {",
+            "    name = \"Deploy to test\"",
+            "    scriptContent = \"./deploy.sh || true\"",
+            "    enabled = false",
+            "  }",
+            "  script { scriptContent = \"docker rm -f db || true\" }",
+            "  script { name = \"Upload\"; scriptContent = \"./upload.sh || true\" }",
+            "  gradle {",
+            "    tasks = \"assemble\"",
+            "    enabled = false",
+            "  }",
+            "}",
+            "triggers { vcs { enabled = false } }",
+            "failureConditions {",
+            "  testFailure = true",
+            "  nonZeroExitCode = true",
+            "  supportTestRetry = false",
+            "}",
+        ];
+        assert_eq!(added_config(".teamcity/settings.kts", &benign), [""; 0]);
+        assert_eq!(
+            added_config("app/settings.kts", &["testFailure = false"]),
+            [""; 0]
+        );
     }
 }
