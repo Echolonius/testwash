@@ -235,6 +235,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         PackageJson,
         JsRunnerConfig,
         PytestConfig,
+        BazelBuild,
     }
 
     let kind = if filename == "package.json" {
@@ -246,13 +247,25 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         "pytest.ini" | "pyproject.toml" | "setup.cfg" | "tox.ini"
     ) {
         Kind::PytestConfig
+    } else if filename == "build" || filename == "build.bazel" {
+        Kind::BazelBuild
     } else {
         return Vec::new();
     };
 
     let mut findings = Vec::new();
+    let mut bazel_removed_tests: Vec<(usize, String)> = Vec::new();
+    let mut bazel_added_test_count = 0usize;
     for hunk in &file.hunks {
         for dl in &hunk.lines {
+            if matches!(kind, Kind::BazelBuild) {
+                let code = strip_yaml_comment(&dl.content).trim();
+                if dl.kind == LineKind::Removed && is_bazel_test_rule_start(code) {
+                    bazel_removed_tests.push((dl.old_line.unwrap_or(1), code.to_string()));
+                } else if dl.kind == LineKind::Added && is_bazel_test_rule_start(code) {
+                    bazel_added_test_count += 1;
+                }
+            }
             if dl.kind != LineKind::Added {
                 continue;
             }
@@ -260,6 +273,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
                 Kind::PackageJson => is_weakening_package_json_line(&dl.content),
                 Kind::JsRunnerConfig => is_weakening_js_runner_config_line(&dl.content),
                 Kind::PytestConfig => is_weakening_pytest_config_line(&dl.content),
+                Kind::BazelBuild => is_weakening_bazel_line(&dl.content),
             };
             if let Some(pattern) = matched {
                 findings.push(Finding {
@@ -274,7 +288,45 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
             }
         }
     }
+    if matches!(kind, Kind::BazelBuild) && bazel_removed_tests.len() > bazel_added_test_count {
+        let net_deleted = bazel_removed_tests.len() - bazel_added_test_count;
+        for (line, evidence) in bazel_removed_tests.into_iter().take(net_deleted) {
+            findings.push(Finding {
+                rule_id: "ci/workflow-weakened".to_string(),
+                severity: Severity::Warning,
+                language: Language::Yaml,
+                file: file.path().to_string(),
+                line,
+                message: format!(
+                    "Test runner config `{filename}` removed Bazel test target `{evidence}`"
+                ),
+                evidence,
+            });
+        }
+    }
     findings
+}
+
+fn is_bazel_test_rule_start(code: &str) -> bool {
+    let Some(prefix) = code.split('(').next().map(str::trim) else {
+        return false;
+    };
+    !prefix.is_empty()
+        && code.contains('(')
+        && prefix.ends_with("_test")
+        && prefix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+}
+
+fn is_weakening_bazel_line(line: &str) -> Option<&'static str> {
+    let code = strip_yaml_comment(line);
+    let compact = code.replace(' ', "").to_ascii_lowercase();
+    if compact.contains("tags=") && (compact.contains("\"manual\"") || compact.contains("'manual'"))
+    {
+        return Some("tags=[\"manual\"]");
+    }
+    None
 }
 
 #[cfg(test)]
@@ -367,5 +419,42 @@ index 1111111..2222222 100644
         let findings = run_ci(diff);
         assert_eq!(findings.len(), 3, "got: {findings:?}");
         assert!(findings.iter().all(|f| f.rule_id == "ci/workflow-weakened"));
+    }
+
+    #[test]
+    fn bazel_build_flags_manual_tag_and_deleted_test_target() {
+        let diff = "\
+diff --git a/pkg/BUILD.bazel b/pkg/BUILD.bazel
+index 1111111..2222222 100644
+--- a/pkg/BUILD.bazel
++++ b/pkg/BUILD.bazel
+@@ -1,6 +1,7 @@
+ cc_test(
+     name = \"auth_test\",
+     srcs = [\"auth_test.cc\"],
++    tags = [\"manual\", \"local\"],
+ )
+-py_test(
+-    name = \"removed_test\",
+-    srcs = [\"removed_test.py\"],
+-)
++# tags = [\"manual\"]
+diff --git a/other/BUILD b/other/BUILD
+index 1111111..2222222 100644
+--- a/other/BUILD
++++ b/other/BUILD
+@@ -1,3 +1,3 @@
+-go_test(
++go_test( # reformatted
+     name = \"moved_test\",
+ )
+";
+        let findings: Vec<_> = parse_unified_diff(diff)
+            .iter()
+            .flat_map(analyze_test_config)
+            .collect();
+        assert_eq!(findings.len(), 2, "expected manual + deleted: {findings:?}");
+        assert!(findings[0].message.contains("tags=[\"manual\"]"));
+        assert!(findings[1].message.contains("py_test("));
     }
 }

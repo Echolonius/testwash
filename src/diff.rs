@@ -143,7 +143,13 @@ pub fn is_test_config_path(path: &str) -> bool {
     let filename = lower.rsplit('/').next().unwrap_or(&lower);
     matches!(
         filename,
-        "package.json" | "pytest.ini" | "pyproject.toml" | "setup.cfg" | "tox.ini"
+        "package.json"
+            | "pytest.ini"
+            | "pyproject.toml"
+            | "setup.cfg"
+            | "tox.ini"
+            | "build"
+            | "build.bazel"
     ) || filename.starts_with("vitest.config.")
         || filename.starts_with("jest.config.")
 }
