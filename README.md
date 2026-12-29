@@ -37,7 +37,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 </details>
 
-**Jump to:** [Quickstart](#30-second-quickstart) · [Benchmarks](#reproducible-benchmarks) · [Why testwash](#why-testwash-vs-alternatives) · [Integrations](#github-action--integrations) · [Formats](#output-formats--schemas) · [Rules (62)](#rules-56) · [Config](#customization-testwashtoml) · [Agent Hooks](#for-ai-coding-agents)
+**Jump to:** [Quickstart](#30-second-quickstart) · [Benchmarks](#reproducible-benchmarks) · [Why testwash](#why-testwash-vs-alternatives) · [Integrations](#github-action--integrations) · [Formats](#output-formats--schemas) · [Rules (64)](#rules-64) · [Config](#customization-testwashtoml) · [Agent Hooks](#for-ai-coding-agents)
 
 ---
 
@@ -298,7 +298,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 
 ---
 
-## Rules (62)
+## Rules (64)
 
 <details>
 <summary><b>View all 64 rules across 11 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>

@@ -51,7 +51,7 @@
 
     <!-- Tag badge -->
     <rect x="292" y="18" width="108" height="30" rx="15" fill="#1e293b" stroke="#334155" stroke-width="1"/>
-    <text x="346" y="38" text-anchor="middle" font-size="14" font-weight="600" fill="#38bdf8" class="mono">v0.21.0</text>
+    <text x="346" y="38" text-anchor="middle" font-size="14" font-weight="600" fill="#38bdf8" class="mono">v0.24.0</text>
 
     <!-- Headline -->
     <text x="0" y="138" font-size="50" font-weight="800" fill="#f8fafc" letter-spacing="-1.2">Block AI agents from</text>
@@ -67,7 +67,7 @@
       <text x="71" y="28" text-anchor="middle" font-size="17" font-weight="700" fill="#34d399" class="mono">4.4 ms p50</text>
 
       <rect x="156" y="0" width="128" height="44" rx="10" fill="#1e293b" stroke="#334155"/>
-      <text x="220" y="28" text-anchor="middle" font-size="17" font-weight="700" fill="#38bdf8" class="mono">56 rules</text>
+      <text x="220" y="28" text-anchor="middle" font-size="17" font-weight="700" fill="#38bdf8" class="mono">64 rules</text>
 
       <rect x="298" y="0" width="154" height="44" rx="10" fill="#1e293b" stroke="#334155"/>
       <text x="375" y="28" text-anchor="middle" font-size="17" font-weight="700" fill="#c084fc" class="mono">0 LLM · MIT</text>
