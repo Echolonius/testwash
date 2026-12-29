@@ -22,7 +22,7 @@ Written in Rust with `tree-sitter`. No account, no API key, no runtime dependenc
 
 | Languages & Configs | Rules | Median Latency | Runtime Footprint |
 | :---: | :---: | :---: | :---: |
-| **8 + CI & configs** | **53 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
+| **9 + CI & configs** | **56 toggleable** | **4.4 ms p50** | **0 LLM · 0 runtime deps** |
 
 *Rust · Python · TypeScript/JavaScript · Go · Java · C#/.NET · Ruby · PHP · `.github/workflows/*.yml` · `package.json` / `vitest` / `jest` / `pytest` configs*
 
@@ -292,7 +292,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 ## Rules (52)
 
 <details>
-<summary><b>View all 53 rules across 8 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
+<summary><b>View all 56 rules across 9 languages, CI configs, diff hygiene, and opt-in agent checks</b></summary>
 
 | Rule ID | Severity | What it catches |
 | --- | --- | --- |
@@ -338,8 +338,11 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `deep/operator-overload-in-test` | warning *(strict / opt-in)* | Added equality/truthiness override (`__eq__`, `__ne__`, `__bool__`, `valueOf`) inside a test file |
 | `deep/dead-guard-or-swallow` | error *(strict)* | Added dead guard (`if False` / `if (false)`), unconditional early return before assertions, `contextlib.suppress`, or empty catch block in a test file |
 | `diff/test-file-renamed` | error | Test file renamed out of test discovery (or to a non-code extension) |
-| `diff/test-file-deleted` | error | Deleted test file for languages without a dedicated AST parser (`.dart`, `.swift`, `.kt`, `.m`, `.mm`, `.scala`, `.ex`, `.exs`, `.cc`, `.cpp`, `.cxx`) |
-| `diff/added-skip` | warning | Added skip annotation/call in Kotlin (`.kt`/`.kts`: `@Ignore`/`@Disabled`), Swift (`.swift`: `XCTSkip`/`withKnownIssue`), or C++ GoogleTest (`.cc`/`.cpp`/`.cxx`: `DISABLED_`/`GTEST_SKIP()`) test files |
+| `diff/test-file-deleted` | error | Deleted test file for languages without a dedicated AST parser (`.dart`, `.swift`, `.kt`, `.m`, `.mm`, `.scala`, `.ex`, `.exs`) |
+| `diff/added-skip` | warning | Added skip annotation/call in Kotlin (`.kt`/`.kts`: `@Ignore`/`@Disabled`) or Swift (`.swift`: `XCTSkip`/`withKnownIssue`) test files |
+| `cpp/deleted-test` | error | Deleted C++ GoogleTest case (`TEST`/`TEST_F`/`TEST_P`/`TYPED_TEST`) |
+| `cpp/added-skip` | error | Added C++ GoogleTest skip (`GTEST_SKIP()` or `DISABLED_` prefix) |
+| `cpp/assertion-weakened` | error | Weakened or removed C++ GoogleTest `EXPECT_*`/`ASSERT_*` assertion |
 | `diff/snapshot-modified` | warning | Modified or deleted `.snap` snapshot file (newly added `.snap` files stay clean) |
 | `diff/harness-modified` | warning | Shared test setup/harness file (`conftest.py`, `vitest.setup.*`, `jest.setup.*`, `spec_helper.rb`, `testmain_test.go`, `tests/common/mod.rs`) was modified |
 | `diff/line-truncated` | warning | Diff line in a test file exceeded the 8 KiB parser cap and was not inspected |

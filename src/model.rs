@@ -13,6 +13,7 @@ pub enum Language {
     CSharp,
     Ruby,
     Php,
+    Cpp,
     Yaml,
 }
 
@@ -31,6 +32,8 @@ impl Language {
             Some(Self::Ruby)
         } else if lower.ends_with(".php") {
             Some(Self::Php)
+        } else if lower.ends_with(".cc") || lower.ends_with(".cpp") || lower.ends_with(".cxx") {
+            Some(Self::Cpp)
         } else if lower.ends_with(".yml") || lower.ends_with(".yaml") {
             Some(Self::Yaml)
         } else if lower.ends_with(".py") || lower.ends_with(".pyi") {
@@ -62,6 +65,7 @@ impl Language {
             Self::CSharp => "csharp",
             Self::Ruby => "ruby",
             Self::Php => "php",
+            Self::Cpp => "cpp",
             Self::Yaml => "yaml",
         }
     }

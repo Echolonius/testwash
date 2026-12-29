@@ -55,6 +55,7 @@ java = true
 csharp = true
 ruby = true
 php = true
+cpp = true
 
 # Per-rule overrides: "error", "warn" (or "warning"), or "off"
 # Supports wildcards like "python/*" = "off" or exact IDs like "rust/added-allow" = "off".
@@ -121,6 +122,7 @@ pub struct LanguageConfig {
     pub csharp: Option<bool>,
     pub ruby: Option<bool>,
     pub php: Option<bool>,
+    pub cpp: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +271,7 @@ impl Config {
             Language::CSharp => self.languages.csharp.unwrap_or(true),
             Language::Ruby => self.languages.ruby.unwrap_or(true),
             Language::Php => self.languages.php.unwrap_or(true),
+            Language::Cpp => self.languages.cpp.unwrap_or(true),
             Language::Yaml => true,
         }
     }
@@ -296,6 +299,7 @@ impl Config {
                 "csharp" => self.languages.csharp == Some(false),
                 "ruby" => self.languages.ruby == Some(false),
                 "php" => self.languages.php == Some(false),
+                "cpp" => self.languages.cpp == Some(false),
                 _ => false,
             };
             if lang_disabled {
@@ -340,6 +344,8 @@ impl Config {
                         | "ruby/added-skip"
                         | "php/deleted-test"
                         | "php/added-skip"
+                        | "cpp/deleted-test"
+                        | "cpp/added-skip"
                         | "ci/workflow-weakened"
                         | "diff/test-file-renamed"
                 ) {
@@ -509,6 +515,7 @@ impl Config {
             ("csharp", base.languages.csharp, self.languages.csharp),
             ("ruby", base.languages.ruby, self.languages.ruby),
             ("php", base.languages.php, self.languages.php),
+            ("cpp", base.languages.cpp, self.languages.cpp),
         ];
         for (name, b, s) in langs {
             if b.unwrap_or(true) && !s.unwrap_or(true) {
@@ -589,6 +596,7 @@ pub fn is_valid_rule_selector(key: &str) -> bool {
                 | "csharp"
                 | "ruby"
                 | "php"
+                | "cpp"
                 | "ci"
                 | "deep"
                 | "diff"

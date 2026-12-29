@@ -147,9 +147,12 @@ fn is_empty_test_body_line(lang: Language, line: &str, following_lines: &[DiffLi
             }
             false
         }
-        Language::Java | Language::CSharp | Language::Php => {
+        Language::Java | Language::CSharp | Language::Php | Language::Cpp => {
             (t.ends_with("{}") || t.ends_with("{ }"))
-                && (t.contains("void ") || t.contains("Task ") || t.contains("function test"))
+                && (t.contains("void ")
+                    || t.contains("Task ")
+                    || t.contains("function test")
+                    || t.starts_with("TEST"))
         }
         Language::Ruby => {
             t.starts_with("def test_") && (t.ends_with("; end") || matches!(next_sig, Some("end")))
@@ -239,6 +242,7 @@ fn is_early_exit_bypass_line(lang: Language, line: &str) -> bool {
         Language::Php => {
             contains_call("exit(0)") || contains_call("exit()") || contains_call("die(0)")
         }
+        Language::Cpp => contains_call("std::exit(0)") || contains_call("exit(0)"),
         Language::Yaml => false,
     }
 }
@@ -390,7 +394,8 @@ fn dead_guard_or_swallow_reason(
             | Language::Tsx
             | Language::Java
             | Language::CSharp
-            | Language::Php => {
+            | Language::Php
+            | Language::Cpp => {
                 let no_ws: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
                 no_ws.starts_with("if(false){") || no_ws == "if(false)"
             }
@@ -419,6 +424,7 @@ fn dead_guard_or_swallow_reason(
             | Language::Java
             | Language::CSharp
             | Language::Php
+            | Language::Cpp
     ) && is_empty_catch_line(trimmed, rest_lines)
     {
         return Some("empty catch block swallows failures");

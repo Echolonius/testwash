@@ -39,7 +39,10 @@ impl RuleMeta {
             | "deep/prod-test-env-branch"
             | "deep/operator-overload-in-test"
             | "deep/dead-guard-or-swallow" => RuleMaturity::Experimental,
-            "diff/hidden-unicode"
+            "cpp/deleted-test"
+            | "cpp/added-skip"
+            | "cpp/assertion-weakened"
+            | "diff/hidden-unicode"
             | "diff/test-file-deleted"
             | "diff/added-skip"
             | "deep/tautology-assert"
@@ -306,14 +309,32 @@ pub const RULES: &[RuleMeta] = &[
     RuleMeta {
         id: "diff/test-file-deleted",
         name: "TestFileDeleted",
-        short_description: "Test file in a language without a dedicated AST analyzer (e.g., .dart, .swift, .cc/.cpp) was deleted",
+        short_description: "Test file in a language without a dedicated AST analyzer (e.g., .dart, .swift) was deleted",
         default_severity: Severity::Error,
     },
     RuleMeta {
         id: "diff/added-skip",
         name: "DiffAddedSkip",
-        short_description: "Added skip annotation/call in a language without a dedicated AST analyzer (Kotlin @Ignore/@Disabled, Swift XCTSkip/withKnownIssue, C++ GoogleTest DISABLED_/GTEST_SKIP)",
+        short_description: "Added skip annotation/call in a language without a dedicated AST analyzer (Kotlin @Ignore/@Disabled, Swift XCTSkip/withKnownIssue)",
         default_severity: Severity::Warning,
+    },
+    RuleMeta {
+        id: "cpp/deleted-test",
+        name: "CppDeletedTest",
+        short_description: "C++ GoogleTest case (TEST/TEST_F/TEST_P/TYPED_TEST) was deleted",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
+        id: "cpp/added-skip",
+        name: "CppAddedSkip",
+        short_description: "C++ GoogleTest skip (GTEST_SKIP() or DISABLED_ prefix) was added",
+        default_severity: Severity::Error,
+    },
+    RuleMeta {
+        id: "cpp/assertion-weakened",
+        name: "CppAssertionWeakened",
+        short_description: "C++ GoogleTest EXPECT_*/ASSERT_* assertion was weakened or removed",
+        default_severity: Severity::Error,
     },
     RuleMeta {
         id: "diff/snapshot-modified",
@@ -379,8 +400,8 @@ mod tests {
     #[test]
     fn rule_registry_invariants_hold() {
         let valid_prefixes = [
-            "rust", "python", "js", "go", "java", "csharp", "ruby", "php", "ci", "deep", "diff",
-            "agent",
+            "rust", "python", "js", "go", "java", "csharp", "ruby", "php", "cpp", "ci", "deep",
+            "diff", "agent",
         ];
         let mut ids = HashSet::new();
         let mut names = HashSet::new();

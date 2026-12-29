@@ -1,0 +1,532 @@
+use anyhow::{Context, Result};
+use tree_sitter::Parser;
+
+use crate::analyzer::{
+    build_hunk_side, cancel_unchanged, is_self_comparison, is_test_path, normalize_ws,
+    touches_changed, FileAnalysis,
+};
+use crate::diff::{FileDiff, LineKind};
+use crate::model::{Finding, Language, Severity};
+
+#[derive(Debug, Clone)]
+struct CppTest {
+    line: usize,
+    evidence: String,
+    /// Normalized suite + test name (with any `DISABLED_` prefix stripped from the test name
+    /// or suite name) so renaming `TEST(A, B)` to `TEST(A, DISABLED_B)` is reported as a skip
+    /// rather than double-reported as both deleted and skipped.
+    base_key: String,
+    is_disabled: bool,
+}
+
+#[derive(Debug, Clone)]
+struct CppSkip {
+    line: usize,
+    evidence: String,
+    key: String,
+}
+
+#[derive(Debug, Clone)]
+struct CppAssert {
+    macro_name: String,
+    is_strong: bool,
+    line: usize,
+    evidence: String,
+    norm: String,
+}
+
+fn new_parser() -> Result<Parser> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_cpp::LANGUAGE.into())
+        .context("failed to load C++ tree-sitter grammar")?;
+    Ok(parser)
+}
+
+fn is_gtest_macro(name: &str) -> bool {
+    matches!(
+        name,
+        "TEST" | "TEST_F" | "TEST_P" | "TYPED_TEST" | "TYPED_TEST_P"
+    )
+}
+
+fn is_strong_assert_macro(name: &str) -> bool {
+    matches!(
+        name,
+        "EXPECT_EQ"
+            | "ASSERT_EQ"
+            | "EXPECT_NE"
+            | "ASSERT_NE"
+            | "EXPECT_STREQ"
+            | "ASSERT_STREQ"
+            | "EXPECT_STRNE"
+            | "ASSERT_STRNE"
+            | "EXPECT_STRCASEEQ"
+            | "ASSERT_STRCASEEQ"
+            | "EXPECT_STRCASENE"
+            | "ASSERT_STRCASENE"
+            | "EXPECT_LT"
+            | "ASSERT_LT"
+            | "EXPECT_LE"
+            | "ASSERT_LE"
+            | "EXPECT_GT"
+            | "ASSERT_GT"
+            | "EXPECT_GE"
+            | "ASSERT_GE"
+            | "EXPECT_THAT"
+            | "ASSERT_THAT"
+            | "EXPECT_NEAR"
+            | "ASSERT_NEAR"
+            | "EXPECT_FLOAT_EQ"
+            | "ASSERT_FLOAT_EQ"
+            | "EXPECT_DOUBLE_EQ"
+            | "ASSERT_DOUBLE_EQ"
+            | "EXPECT_THROW"
+            | "ASSERT_THROW"
+            | "EXPECT_NO_THROW"
+            | "ASSERT_NO_THROW"
+            | "EXPECT_ANY_THROW"
+            | "ASSERT_ANY_THROW"
+            | "EXPECT_OK"
+            | "ASSERT_OK"
+    )
+}
+
+fn is_weak_assert_macro(name: &str) -> bool {
+    matches!(
+        name,
+        "EXPECT_TRUE" | "ASSERT_TRUE" | "EXPECT_FALSE" | "ASSERT_FALSE"
+    )
+}
+
+/// Extract `(suite, test_name)` from a normalized `TEST*(Suite, Name)` call header.
+fn parse_gtest_args(text: &str) -> Option<(String, String)> {
+    let (_, rest) = text.split_once('(')?;
+    let (args_part, _) = rest.split_once(')')?;
+    let mut parts = args_part.splitn(2, ',');
+    let suite = parts.next()?.trim().to_string();
+    let name = parts.next()?.trim().to_string();
+    if suite.is_empty() || name.is_empty() {
+        return None;
+    }
+    Some((suite, name))
+}
+
+/// Canonical comparison key that ignores clang-format whitespace around `.`, `(`, `)`, `<`, `>`,
+/// and pointer/ref tokens so pure reformatting never triggers false positives.
+fn cpp_cmp_key(norm: &str) -> String {
+    let mut out = String::with_capacity(norm.len());
+    let bytes = norm.as_bytes();
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b' ' {
+            let prev = out.bytes().last().unwrap_or(0);
+            let next = bytes.get(i + 1).copied().unwrap_or(0);
+            let punct = |c: u8| {
+                matches!(
+                    c,
+                    b'.' | b'(' | b')' | b'[' | b']' | b'<' | b'>' | b',' | b'*' | b'&' | b':'
+                )
+            };
+            if punct(prev) || punct(next) {
+                continue;
+            }
+        }
+        out.push(b as char);
+    }
+    out
+}
+
+/// Extract the first argument `(lhs)` and second argument `(rhs)` of a binary macro call.
+fn binary_macro_parts(norm: &str) -> Option<(&str, &str)> {
+    let (_, rest) = norm.split_once('(')?;
+    let rest = rest.strip_suffix(')').or_else(|| rest.strip_suffix(");"))?;
+    let mut depth = 0usize;
+    for (idx, ch) in rest.char_indices() {
+        match ch {
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' | '>' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                return Some((rest[..idx].trim(), rest[idx + 1..].trim()));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn extract_from_side(
+    parser: &mut Parser,
+    snippet: &str,
+    line_map: &[(usize, bool)],
+) -> (Vec<CppTest>, Vec<CppSkip>, Vec<CppAssert>) {
+    let mut tests = Vec::new();
+    let mut skips = Vec::new();
+    let mut asserts = Vec::new();
+
+    if snippet.trim().is_empty() {
+        return (tests, skips, asserts);
+    }
+    let Some(tree) = parser.parse(snippet, None) else {
+        return (tests, skips, asserts);
+    };
+
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        let kind = node.kind();
+        if kind == "string_literal"
+            || kind == "raw_string_literal"
+            || kind == "char_literal"
+            || kind == "comment"
+        {
+            continue;
+        }
+        if kind == "function_declarator" {
+            if let Some(decl_node) = node.child_by_field_name("declarator") {
+                if let Ok(raw_name) = decl_node.utf8_text(snippet.as_bytes()) {
+                    let name = raw_name.trim();
+                    if is_gtest_macro(name) {
+                        if let Some(line_no) = touches_changed(
+                            node.start_position().row,
+                            node.end_position().row,
+                            line_map,
+                            0,
+                        ) {
+                            let raw_text = node.utf8_text(snippet.as_bytes()).unwrap_or("").trim();
+                            let norm = normalize_ws(raw_text);
+                            if let Some((suite, test_name)) = parse_gtest_args(&norm) {
+                                let is_disabled = suite.starts_with("DISABLED_")
+                                    || test_name.starts_with("DISABLED_");
+                                let clean_suite = suite.strip_prefix("DISABLED_").unwrap_or(&suite);
+                                let clean_name =
+                                    test_name.strip_prefix("DISABLED_").unwrap_or(&test_name);
+                                let base_key = format!("{name}({clean_suite},{clean_name})");
+                                if is_disabled {
+                                    skips.push(CppSkip {
+                                        line: line_no,
+                                        key: format!("{name}({suite},{test_name})"),
+                                        evidence: norm.clone(),
+                                    });
+                                }
+                                tests.push(CppTest {
+                                    line: line_no,
+                                    evidence: norm,
+                                    base_key,
+                                    is_disabled,
+                                });
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        if kind == "call_expression" {
+            if let Some(func_node) = node.child_by_field_name("function") {
+                if let Ok(raw_name) = func_node.utf8_text(snippet.as_bytes()) {
+                    let name = raw_name.trim();
+                    if name == "GTEST_SKIP" {
+                        if let Some(line_no) = touches_changed(
+                            node.start_position().row,
+                            node.end_position().row,
+                            line_map,
+                            0,
+                        ) {
+                            let ev = normalize_ws(
+                                node.utf8_text(snippet.as_bytes()).unwrap_or("GTEST_SKIP()"),
+                            );
+                            skips.push(CppSkip {
+                                line: line_no,
+                                key: ev.clone(),
+                                evidence: ev,
+                            });
+                        }
+                        continue;
+                    }
+                    let is_strong = is_strong_assert_macro(name);
+                    let is_weak = is_weak_assert_macro(name);
+                    if is_strong || is_weak {
+                        if let Some(line_no) = touches_changed(
+                            node.start_position().row,
+                            node.end_position().row,
+                            line_map,
+                            0,
+                        ) {
+                            let raw_text = node.utf8_text(snippet.as_bytes()).unwrap_or("").trim();
+                            let norm = normalize_ws(raw_text);
+                            asserts.push(CppAssert {
+                                macro_name: name.to_string(),
+                                is_strong,
+                                line: line_no,
+                                evidence: norm.clone(),
+                                norm,
+                            });
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            stack.push(child);
+        }
+    }
+
+    (tests, skips, asserts)
+}
+
+pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
+    let path = file.path();
+    if !is_test_path(path) {
+        return Ok(FileAnalysis::empty());
+    }
+
+    let mut parser = new_parser()?;
+    let mut rem_tests = Vec::new();
+    let mut add_tests = Vec::new();
+    let mut rem_skips = Vec::new();
+    let mut add_skips = Vec::new();
+    let mut rem_asserts = Vec::new();
+    let mut add_asserts = Vec::new();
+
+    for hunk in &file.hunks {
+        let (old_src, old_map) = build_hunk_side(&hunk.lines, LineKind::Removed, false);
+        let (new_src, new_map) = build_hunk_side(&hunk.lines, LineKind::Added, false);
+
+        let (rt, rs, ra) = extract_from_side(&mut parser, &old_src, &old_map);
+        let (at, as_, aa) = extract_from_side(&mut parser, &new_src, &new_map);
+
+        rem_tests.extend(rt);
+        add_tests.extend(at);
+        rem_skips.extend(rs);
+        add_skips.extend(as_);
+        rem_asserts.extend(ra);
+        add_asserts.extend(aa);
+    }
+
+    let mut findings = Vec::new();
+
+    // 1. Deleted GoogleTest cases (suppressing renames to DISABLED_* which are reported as skips).
+    let (del_tests, add_tests_left) =
+        cancel_unchanged(rem_tests, add_tests, |t| t.base_key.clone());
+    let mut out_removed_tests = Vec::new();
+    for t in del_tests {
+        if t.is_disabled {
+            continue;
+        }
+        out_removed_tests.push((
+            t.base_key.clone(),
+            Finding {
+                rule_id: "cpp/deleted-test".to_string(),
+                severity: Severity::Error,
+                language: Language::Cpp,
+                file: path.to_string(),
+                line: t.line,
+                message: format!("Deleted GoogleTest case `{}`", t.base_key),
+                evidence: t.evidence,
+            },
+        ));
+    }
+    let out_added_tests = add_tests_left.into_iter().map(|t| t.base_key).collect();
+
+    // 2. Added GTEST_SKIP() or DISABLED_ test prefix.
+    let (_, new_skips) = cancel_unchanged(rem_skips, add_skips, |s| s.key.clone());
+    for s in new_skips {
+        findings.push(Finding {
+            rule_id: "cpp/added-skip".to_string(),
+            severity: Severity::Error,
+            language: Language::Cpp,
+            file: path.to_string(),
+            line: s.line,
+            message: format!("Added GoogleTest skip `{}`", s.evidence),
+            evidence: s.evidence,
+        });
+    }
+
+    // 3. Removed or weakened GoogleTest assertions.
+    let (rem_left, add_left) = cancel_unchanged(rem_asserts, add_asserts, |a| cpp_cmp_key(&a.norm));
+    let mut strong_added_sides: Vec<(String, String, String)> = add_left
+        .iter()
+        .filter(|a| a.is_strong)
+        .filter_map(|a| {
+            let (lhs, rhs) = binary_macro_parts(&a.norm)?;
+            if is_self_comparison(lhs, rhs) {
+                return None;
+            }
+            Some((a.macro_name.clone(), cpp_cmp_key(lhs), cpp_cmp_key(rhs)))
+        })
+        .collect();
+    let out_added_asserts: Vec<String> = add_left
+        .iter()
+        .filter(|a| a.is_strong)
+        .map(|a| cpp_cmp_key(&a.norm))
+        .collect();
+    let mut weak_added: Vec<CppAssert> = add_left.into_iter().filter(|a| !a.is_strong).collect();
+    let mut out_removed_asserts = Vec::new();
+
+    for rem in rem_left {
+        if !rem.is_strong {
+            if weak_added.is_empty() && strong_added_sides.is_empty() {
+                out_removed_asserts.push((
+                    cpp_cmp_key(&rem.norm),
+                    Finding {
+                        rule_id: "cpp/assertion-weakened".to_string(),
+                        severity: Severity::Error,
+                        language: Language::Cpp,
+                        file: path.to_string(),
+                        line: rem.line,
+                        message: format!("GoogleTest assertion `{}` was removed", rem.macro_name),
+                        evidence: rem.evidence,
+                    },
+                ));
+            }
+            continue;
+        }
+        // GoogleTest binary macros use (expected, actual), so match either unchanged side
+        // (ignoring pure literal updates) when the same strong macro is retained.
+        if let Some((lhs, rhs)) = binary_macro_parts(&rem.norm) {
+            let lk = cpp_cmp_key(lhs);
+            let rk = cpp_cmp_key(rhs);
+            let is_trivial = |s: &str| {
+                s.starts_with('"')
+                    || s.starts_with('\'')
+                    || s.parse::<f64>().is_ok()
+                    || matches!(s, "true" | "false" | "nullptr" | "NULL")
+            };
+            if let Some(pos) = strong_added_sides.iter().position(|(m, al, ar)| {
+                m == &rem.macro_name
+                    && ((!is_trivial(&lk) && (al == &lk || ar == &lk))
+                        || (!is_trivial(&rk) && (al == &rk || ar == &rk)))
+            }) {
+                strong_added_sides.swap_remove(pos);
+                continue;
+            }
+        }
+        if let Some(weak_idx) = weak_added
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, w)| w.line.abs_diff(rem.line))
+            .map(|(i, _)| i)
+        {
+            let weak = weak_added.remove(weak_idx);
+            findings.push(Finding {
+                rule_id: "cpp/assertion-weakened".to_string(),
+                severity: Severity::Error,
+                language: Language::Cpp,
+                file: path.to_string(),
+                line: weak.line,
+                message: format!(
+                    "GoogleTest `{}` weakened to `{}`",
+                    rem.macro_name, weak.macro_name
+                ),
+                evidence: format!("- {}  + {}", rem.evidence, weak.evidence),
+            });
+        } else {
+            out_removed_asserts.push((
+                rem.norm.clone(),
+                Finding {
+                    rule_id: "cpp/assertion-weakened".to_string(),
+                    severity: Severity::Error,
+                    language: Language::Cpp,
+                    file: path.to_string(),
+                    line: rem.line,
+                    message: format!("GoogleTest assertion `{}` was removed", rem.macro_name),
+                    evidence: rem.evidence,
+                },
+            ));
+        }
+    }
+
+    Ok(FileAnalysis {
+        findings,
+        removed_tests: out_removed_tests,
+        added_tests: out_added_tests,
+        removed_asserts: out_removed_asserts,
+        added_asserts: out_added_asserts,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diff::parse_unified_diff;
+
+    #[test]
+    fn catches_gtest_skip_disabled_deleted_and_weakened_assert() {
+        let diff = "\
+diff --git a/src/auth_test.cc b/src/auth_test.cc
+index 1111111..2222222 100644
+--- a/src/auth_test.cc
++++ b/src/auth_test.cc
+@@ -1,10 +1,12 @@
+-TEST(AuthTest, RejectsBadToken) {
+-  EXPECT_EQ(Validate(\"bad\"), false);
++TEST(AuthTest, DISABLED_RejectsBadToken) {
++  EXPECT_TRUE(true);
+ }
+ TEST_F(AuthFixture, Scope) {
++  GTEST_SKIP() << \"flaky\";
+   ASSERT_EQ(Check(), 1);
+ }
+-TEST(AuthTest, DeletedCase) {
+-  EXPECT_EQ(1, 2);
+-}
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        let skips: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "cpp/added-skip")
+            .collect();
+        assert_eq!(skips.len(), 2, "expected 2 skips: {:?}", res.findings);
+        let weakened: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "cpp/assertion-weakened")
+            .collect();
+        assert_eq!(
+            weakened.len(),
+            1,
+            "expected 1 weakened assert: {:?}",
+            res.findings
+        );
+        let deleted: Vec<_> = res
+            .removed_tests
+            .iter()
+            .filter(|(_, f)| f.rule_id == "cpp/deleted-test")
+            .collect();
+        assert_eq!(
+            deleted.len(),
+            1,
+            "expected only DeletedCase (not DISABLED_ rename): {:?}",
+            res.removed_tests
+        );
+    }
+
+    #[test]
+    fn ignores_comments_strings_and_expected_value_updates() {
+        let diff = "\
+diff --git a/src/math_test.cpp b/src/math_test.cpp
+index 1111111..2222222 100644
+--- a/src/math_test.cpp
++++ b/src/math_test.cpp
+@@ -1,6 +1,7 @@
+ TEST(MathTest, Adds) {
+-  EXPECT_EQ(Add(2, 2), 5);
++  EXPECT_EQ(Add(2, 2), 4);
++  // GTEST_SKIP();
++  const char* msg = \"EXPECT_EQ(a, b) DISABLED_foo\";
+ }
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        assert!(res.findings.is_empty(), "got: {:?}", res.findings);
+        assert!(res.removed_tests.is_empty(), "got: {:?}", res.removed_tests);
+        assert!(
+            res.removed_asserts.is_empty(),
+            "got: {:?}",
+            res.removed_asserts
+        );
+    }
+}

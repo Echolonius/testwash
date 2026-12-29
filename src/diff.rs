@@ -209,14 +209,9 @@ fn should_skip_path(path: &str) -> bool {
     if in_build_or_dist && !is_test_path(path) {
         return true;
     }
-    let is_diff_heuristic_test = is_test_path(path)
-        && (lower.ends_with(".kt")
-            || lower.ends_with(".kts")
-            || lower.ends_with(".swift")
-            || lower.ends_with(".cc")
-            || lower.ends_with(".cpp")
-            || lower.ends_with(".cxx"));
-    if is_diff_heuristic_test {
+    let is_kt_or_swift_test = is_test_path(path)
+        && (lower.ends_with(".kt") || lower.ends_with(".kts") || lower.ends_with(".swift"));
+    if is_kt_or_swift_test {
         return false;
     }
     Language::from_path(path).is_none()

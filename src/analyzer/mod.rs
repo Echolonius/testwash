@@ -1,6 +1,7 @@
 pub mod agent_config;
 mod aliases;
 pub mod ci;
+mod cpp;
 mod csharp;
 pub mod deep;
 mod go;
@@ -97,6 +98,7 @@ pub fn analyze_files(files: &[FileDiff]) -> Result<Vec<Finding>> {
             Language::CSharp => "csharp",
             Language::Ruby => "ruby",
             Language::Php => "php",
+            Language::Cpp => "cpp",
             Language::JavaScript | Language::TypeScript | Language::Tsx => "js",
             Language::Yaml => unreachable!(),
         };
@@ -109,6 +111,7 @@ pub fn analyze_files(files: &[FileDiff]) -> Result<Vec<Finding>> {
             Language::CSharp => csharp::analyze(file)?,
             Language::Ruby => ruby::analyze(file)?,
             Language::Php => php::analyze(file)?,
+            Language::Cpp => cpp::analyze(file)?,
             Language::JavaScript | Language::TypeScript | Language::Tsx => js::analyze(file, lang)?,
             Language::Yaml => unreachable!(),
         };

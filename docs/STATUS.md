@@ -8,7 +8,7 @@ This file is the single source of truth for any new conversation, collaborator, 
 
 - **Latest tag:** `v0.20.0` (53 rules including `diff/hidden-unicode`, `--no-evidence`, `--fail-on-truncated`, `--policy-base`, `--receipt-bind-binary`, C++ GoogleTest, Bazel `BUILD`, `.codex/config.toml`, `--hook-target gemini`, `docs/STABILITY.md`, `docs/COMPLIANCE.md`, `docs/EMBEDDING.md`, and `rust.rs` `matches!` equality-guard fix)
 - **Languages (8 + CI YAML):** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, `.github/workflows/*.yml`
-- **Rules:** 53 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/dead-guard-or-swallow`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
+- **Rules:** 56 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/dead-guard-or-swallow`, `deep/prod-test-env-branch`, `deep/operator-overload-in-test`)
 - **Local tests:** 145/145 passing, `clippy -D warnings` clean, `fmt` clean
 - **GitHub repo settings:** Discussions enabled (`has_discussions: true`), high-intent AI-agent & CI discovery topics set
 - **GitHub traction (as of 2026-12-28):** 1 total star, **8 forks**, 0 watchers, **50 open issues**
