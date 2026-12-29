@@ -150,6 +150,7 @@ pub fn is_test_config_path(path: &str) -> bool {
             | "pyproject.toml"
             | "setup.cfg"
             | "tox.ini"
+            | "nextest.toml"
             | "build"
             | "build.bazel"
             | "pom.xml"

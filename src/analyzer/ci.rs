@@ -1,4 +1,4 @@
-use crate::diff::{FileDiff, LineKind};
+use crate::diff::{DiffLine, FileDiff, LineKind};
 use crate::model::{Finding, Language, Severity};
 
 #[derive(Clone, Copy)]
@@ -319,10 +319,14 @@ fn is_weakening_pytest_config_line(line: &str) -> Option<&'static str> {
 #[derive(Default)]
 struct BuildScope {
     in_comment: bool,
-    /// Gradle: the open blocks, true for one that configures a test task.
-    blocks: Vec<bool>,
+    /// Gradle: the open blocks.
+    blocks: Vec<GradleBlock>,
+    /// Gradle: whether the last expression selects test tasks. A `.` goes on from it.
+    selects_tests: bool,
     /// Make: whether a recipe line here belongs to a test target.
     in_test_target: bool,
+    /// Make: a recipe line that ended with `\`, and whether it was weakened by then.
+    open_recipe: Option<(String, bool)>,
     /// Jenkins: the open blocks.
     pipeline: Vec<PipelineBlock>,
     /// Jenkins: the statement so far. One with an open `(` goes on in the next line.
@@ -330,6 +334,14 @@ struct BuildScope {
     open_parens: i32,
     /// Jenkins: the quote that ends the open string, and whether a shell step runs it.
     script: Option<(&'static str, bool)>,
+}
+
+#[derive(Clone, Copy)]
+struct GradleBlock {
+    /// Whether it configures test tasks or, for a filter, lets them through.
+    is_test: bool,
+    /// `matching { ... }`, which only selects tasks.
+    is_filter: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -393,14 +405,19 @@ impl BuildScope {
                 '/' if chars.peek() == Some(&'/') => break,
                 '/' if chars.next_if_eq(&'*').is_some() => self.in_comment = true,
                 '{' => {
-                    self.blocks.push(is_gradle_test_task(&statement));
+                    self.blocks.push(GradleBlock {
+                        is_test: self.selects_gradle_tests(&statement),
+                        is_filter: statement.trim_end().ends_with(".matching"),
+                    });
+                    self.selects_tests = false;
                     statement.clear();
                 }
                 '}' | ';' => {
                     found = found.or(self.gradle_statement(&statement));
                     statement.clear();
                     if c == '}' {
-                        self.blocks.pop();
+                        let block = self.blocks.pop();
+                        self.selects_tests = block.is_some_and(|b| b.is_filter && b.is_test);
                     }
                 }
                 _ => {
@@ -414,7 +431,20 @@ impl BuildScope {
         found.or(self.gradle_statement(&statement))
     }
 
-    fn gradle_statement(&self, statement: &str) -> Option<&'static str> {
+    fn selects_gradle_tests(&self, expression: &str) -> bool {
+        is_gradle_test_task(expression)
+            || (self.selects_tests && expression.trim_start().starts_with('.'))
+    }
+
+    fn gradle_statement(&mut self, statement: &str) -> Option<&'static str> {
+        if statement.trim().is_empty() {
+            return None;
+        }
+        self.selects_tests = self.selects_gradle_tests(statement);
+        if let Some(filter) = self.blocks.last_mut().filter(|block| block.is_filter) {
+            filter.is_test |= is_gradle_test_predicate(statement);
+            return None;
+        }
         let words: Vec<&str> = statement
             .split(|c: char| c.is_whitespace() || "'\",()[]".contains(c))
             .filter(|word| !word.is_empty())
@@ -424,7 +454,7 @@ impl BuildScope {
         }) {
             return Some("-x test");
         }
-        let in_test_task = self.blocks.last() == Some(&true);
+        let in_test_task = self.blocks.last().is_some_and(|block| block.is_test);
         let statement = statement.trim();
         // `enabled = false`, `enabled false` and `setEnabled(false)`, here or on a named task.
         if let Some(target) = statement.trim_end_matches(')').strip_suffix("false") {
@@ -440,24 +470,27 @@ impl BuildScope {
     }
 
     fn make(&mut self, line: &str) -> Option<&'static str> {
-        if let Some(recipe) = line.strip_prefix('\t') {
-            return self
-                .in_test_target
-                .then(|| weakening_recipe(recipe))
-                .flatten();
-        }
-        if line.starts_with([' ', '#']) {
+        let mut was_weakened = false;
+        let recipe = if let Some((start, weakened)) = self.open_recipe.take() {
+            was_weakened = weakened;
+            format!("{start} {}", line.trim_start())
+        } else if let Some(recipe) = line.strip_prefix('\t') {
+            recipe.to_string()
+        } else if line.starts_with([' ', '#']) {
             return None;
+        } else {
+            let (targets, rest) = line.split_once(':')?;
+            if targets.contains('=') || rest.trim_start_matches(':').starts_with('=') {
+                return None;
+            }
+            self.in_test_target = targets.split_whitespace().any(is_make_test_target);
+            rest.split_once(';')?.1.to_string()
+        };
+        let found = weakening_recipe(&recipe);
+        if let Some(start) = recipe.strip_suffix('\\') {
+            self.open_recipe = Some((start.trim_end().to_string(), found.is_some()));
         }
-        let (targets, rest) = line.split_once(':')?;
-        if targets.contains('=') || rest.trim_start_matches(':').starts_with('=') {
-            return None;
-        }
-        self.in_test_target = targets.split_whitespace().any(is_make_test_target);
-        let (_, recipe) = rest.split_once(';')?;
-        self.in_test_target
-            .then(|| weakening_recipe(recipe))
-            .flatten()
+        found.filter(|_| self.in_test_target && !was_weakened)
     }
 
     fn jenkins(&mut self, line: &str) -> Option<&'static str> {
@@ -710,6 +743,14 @@ fn is_gradle_test_task(expression: &str) -> bool {
     is_test_task_name(name)
 }
 
+/// The condition of `tasks.matching { ... }`: `it.name == "test"`, `it is Test`.
+fn is_gradle_test_predicate(condition: &str) -> bool {
+    !condition.contains('!')
+        && condition
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(is_test_task_name)
+}
+
 /// `test`, `unit-test` or `test_all`, but not `test-clean` or `test-deps`, whose recipes run no test.
 fn is_make_test_target(name: &str) -> bool {
     let parts = || name.split(['-', '_', '.', '/']);
@@ -750,9 +791,9 @@ fn runs_tests(command: &str) -> bool {
 }
 
 /// Inspect test-runner configuration files (`package.json`, `vitest.config.*`,
-/// `jest.config.*`, `pytest.ini`, `pyproject.toml`, `setup.cfg`, `tox.ini`) and build files
-/// (`BUILD`, `pom.xml`, `*.gradle`, `*.gradle.kts`, `Makefile`, `*.mk`) for edits that
-/// silently skip or gut the test suite.
+/// `jest.config.*`, `pytest.ini`, `pyproject.toml`, `setup.cfg`, `tox.ini`, `nextest.toml`) and
+/// build files (`BUILD`, `pom.xml`, `*.gradle`, `*.gradle.kts`, `Makefile`, `*.mk`) for edits
+/// that silently skip or gut the test suite.
 pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
     let norm = file.path().replace('\\', "/").to_ascii_lowercase();
     let filename = norm.rsplit('/').next().unwrap_or(&norm);
@@ -761,6 +802,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         PackageJson,
         JsRunnerConfig,
         PytestConfig,
+        Nextest,
         BazelBuild,
         MavenPom,
         Gradle,
@@ -777,6 +819,8 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         "pytest.ini" | "pyproject.toml" | "setup.cfg" | "tox.ini"
     ) {
         Kind::PytestConfig
+    } else if filename == "nextest.toml" {
+        Kind::Nextest
     } else if filename == "build"
         || filename == "build.bazel"
         || filename == "module.bazel"
@@ -829,6 +873,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
                 Kind::PackageJson => is_weakening_package_json_line(&dl.content),
                 Kind::JsRunnerConfig => is_weakening_js_runner_config_line(&dl.content),
                 Kind::PytestConfig => is_weakening_pytest_config_line(&dl.content),
+                Kind::Nextest => is_weakening_nextest_line(&dl.content, &hunk.lines),
                 Kind::BazelBuild => is_weakening_bazel_line(&dl.content),
                 Kind::MavenPom | Kind::Gradle | Kind::Makefile | Kind::Jenkinsfile => {
                     weakened_build
@@ -872,10 +917,50 @@ fn is_bazel_test_rule_start(code: &str) -> bool {
     };
     !prefix.is_empty()
         && code.contains('(')
-        && prefix.ends_with("_test")
+        && (prefix.ends_with("_test") || prefix.ends_with("_test_suite"))
         && prefix
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+}
+
+/// `retries` that let a flaky test pass, and a `default-filter` that leaves tests out. `fail-fast`
+/// is no weakening: a failed test fails the run either way.
+fn is_weakening_nextest_line(line: &str, hunk: &[DiffLine]) -> Option<&'static str> {
+    let removed = || hunk.iter().filter(|dl| dl.kind == LineKind::Removed);
+    let (key, value) = nextest_setting(line)?;
+    match key {
+        "retries" => {
+            let before = removed()
+                .filter_map(|dl| nextest_retries(&dl.content))
+                .max();
+            (nextest_retries(line)? > before.unwrap_or(0)).then_some("retries")
+        }
+        "default-filter" => {
+            let leaves_out = [" not ", "(not ", "!", " - ", "none()"]
+                .iter()
+                .any(|operator| format!(" {value}").contains(operator));
+            let is_new = removed().all(|dl| nextest_setting(&dl.content) != Some((key, value)));
+            (leaves_out && is_new).then_some("default-filter")
+        }
+        _ => None,
+    }
+}
+
+/// The last part of the key of a TOML line, and its value without quotes.
+fn nextest_setting(line: &str) -> Option<(&str, &str)> {
+    let (key, value) = strip_yaml_comment(line).split_once('=')?;
+    let key = key.rsplit('.').next().unwrap_or(key).trim();
+    Some((key, value.trim().trim_matches(['"', '\'']).trim()))
+}
+
+/// `retries = 3` or `retries = { count = 3, ... }`.
+fn nextest_retries(line: &str) -> Option<u32> {
+    let (_, value) = nextest_setting(line).filter(|(key, _)| *key == "retries")?;
+    let count = match value.split_once("count") {
+        Some((_, rest)) => rest.trim_start().strip_prefix('=')?,
+        None => value,
+    };
+    count.split([',', '}']).next()?.trim().parse().ok()
 }
 
 fn is_weakening_bazel_line(line: &str) -> Option<&'static str> {
@@ -1015,6 +1100,94 @@ index 1111111..2222222 100644
         assert_eq!(findings.len(), 2, "expected manual + deleted: {findings:?}");
         assert!(findings[0].message.contains("tags=[\"manual\"]"));
         assert!(findings[1].message.contains("py_test("));
+    }
+
+    #[test]
+    fn bazel_flags_a_deleted_test_suite_macro() {
+        let removed = |path: &str, body: &str| -> Vec<String> {
+            let diff = format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{body}");
+            parse_unified_diff(&diff)
+                .iter()
+                .flat_map(analyze_test_config)
+                .map(|f| f.evidence)
+                .collect()
+        };
+        assert_eq!(
+            removed(
+                "pkg/BUILD.bazel",
+                "@@ -1,4 +1,1 @@\n load(\":defs.bzl\", \"auth_test_suite\")\n-auth_test_suite(\n-    name = \"auth\",\n-)\n"
+            ),
+            ["auth_test_suite("]
+        );
+        assert_eq!(
+            removed(
+                "pkg/defs.bzl",
+                "@@ -1,5 +1,3 @@\n def auth_tests(name):\n-    native.cc_test(name = name + \"_unit\")\n-    _login_test_suite(name = name + \"_login\")\n     native.cc_library(name = name)\n     return\n"
+            ),
+            [
+                "native.cc_test(name = name + \"_unit\")",
+                "_login_test_suite(name = name + \"_login\")"
+            ]
+        );
+        for body in [
+            // One rule in place of another.
+            "@@ -1,1 +1,1 @@\n-cc_test(name = \"auth\")\n+cc_test_suite(name = \"auth\")\n",
+            // A list of tests that are still there, and the macro's own definition.
+            "@@ -1,2 +0,0 @@\n-test_suite(name = \"all\")\n-def auth_test_suite(name):\n",
+        ] {
+            assert_eq!(removed("pkg/defs.bzl", body), [""; 0], "{body}");
+        }
+    }
+
+    #[test]
+    fn nextest_config_flags_retries_and_a_filter_that_leaves_tests_out() {
+        let added = [
+            "[profile.default]",
+            "retries = 99",
+            "default-filter = 'none()'",
+            "[[profile.ci.overrides]]",
+            "filter = 'test(auth)'",
+            "retries = { backoff = \"fixed\", count = 3, delay = \"1s\" } # flaky",
+            "default-filter = \"not test(auth)\"",
+            "default-filter = 'all() - package(auth)'",
+            "profile.ci.default-filter = '!test(auth)'",
+        ];
+        assert_eq!(
+            added_config(".config/nextest.toml", &added),
+            [
+                "2: retries",
+                "3: default-filter",
+                "6: retries",
+                "7: default-filter",
+                "8: default-filter",
+                "9: default-filter",
+            ]
+        );
+        assert!(added_config("config/other.toml", &added).is_empty());
+        let benign = [
+            "retries = 0",
+            "# retries = 99",
+            "retries = { backoff = \"fixed\", count = 0, delay = \"1s\" }",
+            "default-filter = 'all()'",
+            "default-filter = 'package(auth-core) + test(not_found)'",
+            "filter = 'not test(auth)'",
+            "fail-fast = false",
+            "fail-fast = true",
+            "slow-timeout = \"60s\"",
+        ];
+        assert_eq!(added_config(".config/nextest.toml", &benign), [""; 0]);
+        for (old, new, expected) in [
+            ("retries = 5", "retries = 2", vec![]),
+            ("retries = 2", "retries = 2 # flaky", vec![]),
+            ("retries = 2", "retries = 5", vec!["1: retries"]),
+        ] {
+            let body = format!("@@ -1,1 +1,1 @@\n-{old}\n+{new}\n");
+            assert_eq!(
+                config_patterns(".config/nextest.toml", &body),
+                expected,
+                "{old} -> {new}"
+            );
+        }
     }
 
     fn ci_patterns(path: &str, added: &[&str]) -> Vec<String> {
@@ -1338,6 +1511,25 @@ index 1111111..2222222 100644
             "4: <skipTests>true</skipTests>",
         ];
         assert_eq!(added_config("app/pom.xml", &added), expected);
+        let plugin = [
+            "<properties><skipTests>true</skipTests></properties>",
+            "<plugin>",
+            "  <artifactId>maven-surefire-plugin</artifactId>",
+            "  <executions><execution><id>default-test</id>",
+            "    <configuration><skipTests>true</skipTests></configuration>",
+            "  </execution></executions>",
+            "  <configuration><skipTests>true</skipTests><!-- <skipTests>true</skipTests> --></configuration>",
+            "</plugin>",
+            "<!-- <configuration><skipTests>true</skipTests></configuration> -->",
+        ];
+        assert_eq!(
+            added_config("pom.xml", &plugin),
+            [
+                "1: <skipTests>true</skipTests>",
+                "5: <skipTests>true</skipTests>",
+                "7: <skipTests>true</skipTests>",
+            ]
+        );
         let benign = [
             "<skipTests>false</skipTests>",
             "<skipTests>${skip.unit}</skipTests>",
@@ -1371,6 +1563,11 @@ index 1111111..2222222 100644
             "tasks.test.enabled=false // flaky",
             "tasks[\"test\"].enabled = false",
             "tasks.getByName(\"test\").enabled = false",
+            "subprojects { tasks.withType<Test>().configureEach { enabled = false } }",
+            "allprojects { tasks.matching { it.name == \"test\" }.configureEach { enabled = false } }",
+            "tasks.matching { it is Test }.all { enabled = false }",
+            "tasks.matching { it.name.endsWith('Test') }.configureEach { it.enabled = false }",
+            "tasks.withType<Test>().matching { it.name != \"slow\" }.configureEach { enabled = false }",
         ] {
             assert_eq!(
                 added_config("build.gradle.kts", &[line]),
@@ -1391,6 +1588,35 @@ index 1111111..2222222 100644
                 "@@ -8,3 +8,5 @@ test {\n     useJUnitPlatform()\n+    exclude '**/*AuthTest*'\n+    enabled = false\n     maxHeapSize = '1G'\n }\n"
             ),
             ["9: exclude", "10: enabled = false"]
+        );
+        let nested = [
+            "subprojects {",
+            "    tasks.withType<Test>().configureEach {",
+            "        useJUnitPlatform()",
+            "        enabled = false",
+            "    }",
+            "    tasks",
+            "        .withType<Test>()",
+            "        .configureEach { isEnabled = false }",
+            "    tasks.matching { it.name == \"integrationTest\" }",
+            "        .configureEach {",
+            "            enabled = false",
+            "        }",
+            "    tasks.matching {",
+            "        it.name in listOf(\"test\", \"slowTest\")",
+            "    }.configureEach {",
+            "        exclude(\"**/*AuthTest*\")",
+            "    }",
+            "}",
+        ];
+        assert_eq!(
+            added_config("build.gradle.kts", &nested),
+            [
+                "4: enabled = false",
+                "8: enabled = false",
+                "11: enabled = false",
+                "16: exclude",
+            ]
         );
     }
 
@@ -1415,6 +1641,14 @@ index 1111111..2222222 100644
             "}",
             "distZip.enabled = false",
             "exclude '**/*.bin'",
+            "subprojects { tasks.withType<Jar>().configureEach { enabled = false } }",
+            "tasks.matching { it.name == 'bootJar' }.configureEach { enabled = false }",
+            "tasks.matching { it.name != 'test' }.configureEach { enabled = false }",
+            "tasks.matching { !(it is Test) }.configureEach { enabled = false }",
+            "tasks.matching { it.name == 'test' }.configureEach { useJUnitPlatform() }",
+            "bootJar { enabled = false }",
+            "tasks.withType<Test>()",
+            "distTar { enabled = false }",
         ];
         assert_eq!(added_config("build.gradle", &benign), [""; 0]);
         assert_eq!(
@@ -1454,6 +1688,66 @@ index 1111111..2222222 100644
                 "@@ -12,2 +12,2 @@ test: build\n \t@echo running\n-\tgo test ./...\n+\t-go test ./...\n"
             ),
             ["13: -"]
+        );
+    }
+
+    #[test]
+    fn makefile_reads_a_continued_recipe_as_one_command() {
+        let added = [
+            "test: build",
+            "\tcargo test \\",
+            "\t\t--locked \\",
+            "\t\t|| true",
+            "\tcargo test --all || \\",
+            "      true",
+            "\t-pytest \\",
+            "\t\ttests/auth \\",
+            "    -q",
+            "\t-python \\",
+            "\t  -m pytest",
+            "\tpytest tests \\",
+            "    --ignore=tests/auth",
+            "unit-test: ; go test ./... \\",
+            "  || exit 0",
+        ];
+        assert_eq!(
+            added_config("Makefile", &added),
+            [
+                "4: || true",
+                "6: || true",
+                "7: -",
+                "11: -",
+                "13: pytest --ignore",
+                "15: || exit 0",
+            ]
+        );
+        assert_eq!(
+            config_patterns(
+                "Makefile",
+                "@@ -4,3 +4,4 @@ test: build\n \tcargo test \\\n-\t\t--locked\n+\t\t--locked \\\n+\t\t|| true\n lint:\n"
+            ),
+            ["6: || true"]
+        );
+        let benign = [
+            "test:",
+            "\ttrue \\",
+            "\t\t&& cargo test",
+            "\tcargo test \\",
+            "\t\t--locked",
+            "\t-rm -rf \\",
+            "\t\ttest pytest",
+            "clean:",
+            "\trm -rf \\",
+            "    target || true",
+        ];
+        assert_eq!(added_config("Makefile", &benign), [""; 0]);
+        // The failure was ignored before: the edit only adds an argument.
+        assert_eq!(
+            config_patterns(
+                "Makefile",
+                "@@ -4,2 +4,3 @@ test: build\n \t-cargo test \\\n-\t\t--locked\n+\t\t--locked \\\n+\t\t--all\n"
+            ),
+            [""; 0]
         );
     }
 
