@@ -769,6 +769,19 @@ index 1111111..2222222 100644
     }
 
     #[test]
+    fn hidden_unicode_scope_includes_every_ci_provider() {
+        for path in [
+            ".github/workflows/ci.yml",
+            ".gitlab-ci.yml",
+            ".circleci/config.yml",
+            ".buildkite/pipeline.yml",
+        ] {
+            assert!(is_hidden_unicode_scope(path), "{path}");
+        }
+        assert!(!is_hidden_unicode_scope("docker-compose.yml"));
+    }
+
+    #[test]
     fn hidden_unicode_covers_all_bidi_and_zero_width_ranges() {
         let characters: Vec<char> = ('\u{202A}'..='\u{202E}')
             .chain('\u{2066}'..='\u{2069}')

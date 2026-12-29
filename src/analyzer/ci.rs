@@ -457,4 +457,117 @@ index 1111111..2222222 100644
         assert!(findings[0].message.contains("tags=[\"manual\"]"));
         assert!(findings[1].message.contains("py_test("));
     }
+
+    fn ci_patterns(path: &str, added: &[&str]) -> Vec<String> {
+        let body: String = added.iter().map(|line| format!("+{line}\n")).collect();
+        run_ci(&format!(
+            "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,1 +1,{} @@\n test:\n{body}",
+            added.len() + 1
+        ))
+        .into_iter()
+        .map(|f| {
+            assert_eq!(f.rule_id, "ci/workflow-weakened");
+            assert_eq!(f.file, path);
+            f.message
+        })
+        .collect()
+    }
+
+    #[test]
+    fn gitlab_ci_flags_allow_failure_when_never_and_shared_patterns() {
+        let added = [
+            "  allow_failure: true",
+            "  rules:",
+            "    - when: never",
+            "    - if: $CI_COMMIT_TAG",
+            "      when: \"never\" # tags",
+            "  script:",
+            "    - cargo test || true",
+            "    - pytest --ignore=tests/auth",
+        ];
+        let expected = [
+            "GitLab CI pipeline weakened with `allow_failure: true`",
+            "GitLab CI pipeline weakened with `when: never`",
+            "GitLab CI pipeline weakened with `when: never`",
+            "GitLab CI pipeline weakened with `|| true`",
+            "GitLab CI pipeline weakened with `pytest --ignore`",
+        ];
+        for path in [".gitlab-ci.yml", "ci/Test.gitlab-ci.yml"] {
+            assert_eq!(ci_patterns(path, &added), expected, "{path}");
+        }
+        let benign = [
+            "  allow_failure: false",
+            "  # allow_failure: true",
+            "  when: always # not when: never",
+            "  soft_fail: true",
+            "    - cargo test",
+        ];
+        assert!(ci_patterns(".gitlab-ci.yml", &benign).is_empty());
+    }
+
+    #[test]
+    fn circleci_config_reuses_the_shared_patterns() {
+        let added = [
+            "    - run: npm test || true",
+            "    - run: pytest || exit 0",
+            "    - run: set +e",
+            "    - run: cargo test -- --skip slow",
+            "    - run: pytest --ignore=tests/auth",
+        ];
+        let expected = [
+            "CircleCI config weakened with `|| true`",
+            "CircleCI config weakened with `|| exit 0`",
+            "CircleCI config weakened with `set +e`",
+            "CircleCI config weakened with `cargo test --skip`",
+            "CircleCI config weakened with `pytest --ignore`",
+        ];
+        assert_eq!(ci_patterns(".circleci/config.yml", &added), expected);
+        let benign = ["    - run: npm test", "    # - run: npm test || true"];
+        assert!(ci_patterns(".circleci/config.yml", &benign).is_empty());
+        for other in [
+            "config.yml",
+            ".circleci/other.yml",
+            "my.circleci/config.yml",
+        ] {
+            assert!(ci_patterns(other, &added).is_empty(), "{other}");
+        }
+    }
+
+    #[test]
+    fn buildkite_flags_soft_fail() {
+        let added = [
+            "    soft_fail: true",
+            "  - soft_fail: true",
+            "    command: cargo test || true",
+        ];
+        let expected = [
+            "Buildkite pipeline weakened with `soft_fail: true`",
+            "Buildkite pipeline weakened with `soft_fail: true`",
+            "Buildkite pipeline weakened with `|| true`",
+        ];
+        for path in [".buildkite/pipeline.yml", "app/.buildkite/nightly.yaml"] {
+            assert_eq!(ci_patterns(path, &added), expected, "{path}");
+        }
+        let benign = [
+            "    soft_fail: false",
+            "    # soft_fail: true",
+            "    allow_failure: true",
+        ];
+        assert!(ci_patterns(".buildkite/pipeline.yml", &benign).is_empty());
+        assert!(ci_patterns("buildkite/pipeline.yml", &added[..2]).is_empty());
+    }
+
+    #[test]
+    fn keys_that_open_a_list_item_are_flagged() {
+        let added = [
+            "  - continue-on-error: true",
+            "  - if: false",
+            "  - if: always()",
+        ];
+        let expected = [
+            "GitHub Actions workflow weakened with `continue-on-error: true`",
+            "GitHub Actions workflow weakened with `if: false`",
+        ];
+        assert_eq!(ci_patterns(".github/workflows/ci.yml", &added), expected);
+    }
 }
