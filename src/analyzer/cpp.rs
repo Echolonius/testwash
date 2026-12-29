@@ -12,10 +12,12 @@ use crate::model::{Finding, Language, Severity};
 struct CppTest {
     line: usize,
     evidence: String,
-    /// Normalized suite + test name (with any `DISABLED_` prefix stripped from the test name
-    /// or suite name) so renaming `TEST(A, B)` to `TEST(A, DISABLED_B)` is reported as a skip
-    /// rather than double-reported as both deleted and skipped.
+    /// Display key including the macro name (e.g., `TEST_P(TagTest,Check)`).
     base_key: String,
+    /// Macro-independent `(Suite,Name)` key (with `DISABLED_` stripped) so renaming
+    /// `TEST(A, B)` to `TEST(A, DISABLED_B)` or migrating `TEST_P(A, B)` to `PB_TEST(A, B)`
+    /// cancels cleanly instead of false-positiving as a deleted test.
+    match_key: String,
     is_disabled: bool,
 }
 
@@ -48,6 +50,14 @@ fn is_gtest_macro(name: &str) -> bool {
         name,
         "TEST" | "TEST_F" | "TEST_P" | "TYPED_TEST" | "TYPED_TEST_P"
     )
+}
+
+fn is_gtest_wrapper_macro(name: &str) -> bool {
+    name.ends_with("_TEST")
+        || name.ends_with("_TEST_F")
+        || name.ends_with("_TEST_P")
+        || name.ends_with("_TYPED_TEST")
+        || name.ends_with("_TYPED_TEST_P")
 }
 
 fn is_strong_assert_macro(name: &str) -> bool {
@@ -184,7 +194,7 @@ fn extract_from_side(
             if let Some(decl_node) = node.child_by_field_name("declarator") {
                 if let Ok(raw_name) = decl_node.utf8_text(snippet.as_bytes()) {
                     let name = raw_name.trim();
-                    if is_gtest_macro(name) {
+                    if is_gtest_macro(name) || is_gtest_wrapper_macro(name) {
                         if let Some(line_no) = touches_changed(
                             node.start_position().row,
                             node.end_position().row,
@@ -200,6 +210,7 @@ fn extract_from_side(
                                 let clean_name =
                                     test_name.strip_prefix("DISABLED_").unwrap_or(&test_name);
                                 let base_key = format!("{name}({clean_suite},{clean_name})");
+                                let match_key = format!("({clean_suite},{clean_name})");
                                 if is_disabled {
                                     skips.push(CppSkip {
                                         line: line_no,
@@ -211,6 +222,7 @@ fn extract_from_side(
                                     line: line_no,
                                     evidence: norm,
                                     base_key,
+                                    match_key,
                                     is_disabled,
                                 });
                             }
@@ -306,9 +318,9 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 
     let mut findings = Vec::new();
 
-    // 1. Deleted GoogleTest cases (suppressing renames to DISABLED_* which are reported as skips).
+    // 1. Deleted GoogleTest cases (suppressing renames to DISABLED_* or custom *_TEST wrappers).
     let (del_tests, add_tests_left) =
-        cancel_unchanged(rem_tests, add_tests, |t| t.base_key.clone());
+        cancel_unchanged(rem_tests, add_tests, |t| t.match_key.clone());
     let mut out_removed_tests = Vec::new();
     for t in del_tests {
         if t.is_disabled {
@@ -528,5 +540,32 @@ index 1111111..2222222 100644
             "got: {:?}",
             res.removed_asserts
         );
+    }
+
+    #[test]
+    fn custom_wrapper_macro_migration_cancels_deleted_test_but_keeps_real_deletes() {
+        let diff = "\
+diff --git a/conformance/binary_wireformat_test.cc b/conformance/binary_wireformat_test.cc
+index 1111111..2222222 100644
+--- a/conformance/binary_wireformat_test.cc
++++ b/conformance/binary_wireformat_test.cc
+@@ -1,9 +1,6 @@
+-TEST_P(TagTest, Check) {
++PB_TEST(TagTest, Check) {
+   EXPECT_EQ(1, 1);
+ }
+-TEST_F(LengthPrefixedTest, Nested) {
++PB_TEST_F(LengthPrefixedTest, Nested) {
+   EXPECT_EQ(2, 2);
+ }
+-TEST_P(VarintTest, Removed) {
+-  EXPECT_EQ(3, 3);
+-}
+";
+        let files = parse_unified_diff(diff);
+        let res = analyze(&files[0]).unwrap();
+        assert!(res.findings.is_empty(), "got findings: {:?}", res.findings);
+        assert_eq!(res.removed_tests.len(), 1, "got: {:?}", res.removed_tests);
+        assert_eq!(res.removed_tests[0].0, "TEST_P(VarintTest,Removed)");
     }
 }
