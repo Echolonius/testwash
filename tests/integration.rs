@@ -870,6 +870,35 @@ fn cli_gitlab_codequality_writes_an_array_even_when_the_gate_fails() {
 }
 
 #[test]
+fn cli_github_annotations_emits_workflow_commands_and_empty_when_clean() {
+    Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--format", "github-annotations"])
+        .write_stdin("")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_empty());
+
+    let out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--demo", "--format", "github-annotations"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.lines().count() > 0);
+    for line in stdout.lines() {
+        assert!(
+            line.starts_with("::error file=") || line.starts_with("::warning file="),
+            "unexpected annotation line: {line}"
+        );
+        assert!(line.contains(",line="));
+        assert!(line.contains(",title="));
+        assert!(line.contains("::"));
+    }
+}
+
+#[test]
 fn cli_junit_escapes_special_chars_control_chars_and_utf8_paths() {
     let diff = concat!(
         "diff --git \"a/tests/caf\\303\\251_a&b'c.py\" \"b/tests/caf\\303\\251_a&b'c.py\"\n",

@@ -14,6 +14,7 @@ pub enum OutputFormat {
     Hook,
     Junit,
     GitLabCodeQuality,
+    GitHubAnnotations,
 }
 
 /// Redact raw source snippets from every finding in place for secret-sensitive CI logs
@@ -41,6 +42,7 @@ pub fn render(report: &Report, format: OutputFormat) -> Result<String> {
         OutputFormat::Hook => render_hook(report, report.summary.total > 0),
         OutputFormat::Junit => Ok(render_junit(report)),
         OutputFormat::GitLabCodeQuality => render_gitlab_codequality(report),
+        OutputFormat::GitHubAnnotations => Ok(render_github_annotations(report)),
     }
 }
 
@@ -737,6 +739,41 @@ fn render_html(report: &Report) -> String {
     )
 }
 
+/// Escape a GitHub Actions workflow command property value (`file`, `title`).
+fn escape_gh_property(s: &str) -> String {
+    s.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+        .replace(':', "%3A")
+        .replace(',', "%2C")
+}
+
+/// Escape a GitHub Actions workflow command message payload.
+fn escape_gh_data(s: &str) -> String {
+    s.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
+/// Render inline GitHub Actions workflow command annotations (`::error ...::...`).
+fn render_github_annotations(report: &Report) -> String {
+    let mut out = String::new();
+    for f in &report.findings {
+        let level = match f.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        let file = escape_gh_property(&f.file);
+        let title = escape_gh_property(&f.rule_id);
+        let line = f.line.max(1);
+        let msg = escape_gh_data(&f.message);
+        out.push_str(&format!(
+            "::{level} file={file},line={line},title={title}::{msg}\n"
+        ));
+    }
+    out
+}
+
 /// GitLab folds results with the same fingerprint into one issue. Use the
 /// existing line-independent baseline key and number identical occurrences
 /// so shifting lines keeps the same issues and repeated matches stay visible.
@@ -838,6 +875,45 @@ mod tests {
     use crate::analyze_diff;
     use crate::demo::DEMO_DIFF;
     use crate::model::{Finding, Language, Severity};
+
+    #[test]
+    fn github_annotations_escapes_properties_and_data() {
+        use crate::model::{Report, Summary};
+
+        let findings = vec![
+            Finding {
+                rule_id: "rust/added-ignore:foo,bar".into(),
+                severity: Severity::Error,
+                language: Language::Rust,
+                file: "tests/a,b:c%d.rs".into(),
+                line: 0,
+                message: "Line 1: 100%\nLine 2\r\nDone".into(),
+                evidence: "#[ignore]".into(),
+            },
+            Finding {
+                rule_id: "python/added-skip".into(),
+                severity: Severity::Warning,
+                language: Language::Python,
+                file: "tests/test_app.py".into(),
+                line: 9,
+                message: "Added skip".into(),
+                evidence: "@pytest.mark.skip".into(),
+            },
+        ];
+        let report = Report {
+            version: "test".into(),
+            summary: Summary::from_findings(&findings, 2),
+            findings,
+        };
+        let out = render(&report, OutputFormat::GitHubAnnotations).unwrap();
+        assert_eq!(
+            out,
+            concat!(
+                "::error file=tests/a%2Cb%3Ac%25d.rs,line=1,title=rust/added-ignore%3Afoo%2Cbar::Line 1: 100%25%0ALine 2%0D%0ADone\n",
+                "::warning file=tests/test_app.py,line=9,title=python/added-skip::Added skip\n"
+            )
+        );
+    }
 
     #[test]
     fn junit_escapes_xml_metacharacters_strips_control_chars_and_preserves_utf8() {

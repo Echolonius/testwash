@@ -30,6 +30,8 @@ enum FormatArg {
     Junit,
     #[value(name = "gitlab-codequality")]
     GitLabCodeQuality,
+    #[value(name = "github-annotations")]
+    GitHubAnnotations,
 }
 
 impl From<FormatArg> for OutputFormat {
@@ -43,6 +45,7 @@ impl From<FormatArg> for OutputFormat {
             FormatArg::Hook => Self::Hook,
             FormatArg::Junit => Self::Junit,
             FormatArg::GitLabCodeQuality => Self::GitLabCodeQuality,
+            FormatArg::GitHubAnnotations => Self::GitHubAnnotations,
         }
     }
 }
