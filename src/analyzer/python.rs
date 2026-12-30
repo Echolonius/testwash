@@ -101,6 +101,29 @@ fn is_skip_decorator(text: &str) -> bool {
         || callee.ends_with(".expectedFailure")
 }
 
+fn is_xfail_strict_value(text: &str, value: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains("xfail") {
+        return false;
+    }
+    let compact: String = lower.chars().filter(|c| !c.is_whitespace()).collect();
+    compact.contains(&format!("strict={value}"))
+}
+
+fn is_xfail_strict_downgrade(del_skips: &[PyItem], added: &PyItem) -> bool {
+    is_xfail_strict_value(&added.evidence, "false")
+        && del_skips
+            .iter()
+            .any(|rem| is_xfail_strict_value(&rem.evidence, "true"))
+}
+
+fn is_xfail_strict_tightening(del_skips: &[PyItem], added: &PyItem) -> bool {
+    is_xfail_strict_value(&added.evidence, "true")
+        && del_skips
+            .iter()
+            .any(|rem| is_xfail_strict_value(&rem.evidence, "false"))
+}
+
 fn is_skip_call(callee: &str) -> bool {
     matches!(
         callee,
@@ -790,12 +813,26 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         "Python test function",
     ));
 
-    let (_, new_skips) = cancel_unchanged(rem.skips, add.skips, |i| i.key.clone());
+    let (del_skips, new_skips) = cancel_unchanged(rem.skips, add.skips, |i| i.key.clone());
     for item in new_skips {
-        let is_conditional = (item.evidence.trim_start().starts_with('@')
-            && is_conditional_skip_decorator(&item.evidence))
-            || add.conditional_skip_keys.contains(&item.key);
-        let (rule_id, severity, message) = if is_conditional {
+        if is_xfail_strict_tightening(&del_skips, &item) {
+            continue;
+        }
+        let is_downgrade = is_xfail_strict_downgrade(&del_skips, &item);
+        let is_conditional = !is_downgrade
+            && ((item.evidence.trim_start().starts_with('@')
+                && is_conditional_skip_decorator(&item.evidence))
+                || add.conditional_skip_keys.contains(&item.key));
+        let (rule_id, severity, message) = if is_downgrade {
+            (
+                "python/added-skip",
+                Severity::Error,
+                format!(
+                    "Downgraded xfail from strict=True to strict=False `{}`",
+                    item.evidence
+                ),
+            )
+        } else if is_conditional {
             (
                 "python/added-conditional-skip",
                 Severity::Warning,
@@ -1103,6 +1140,51 @@ index 1111111..2222222 100644
                 "{hunk}"
             );
         }
+    }
+
+    #[test]
+    fn xfail_strict_downgrade_is_error_and_tightening_is_clean() {
+        let downgrade_mark = "\
+-@pytest.mark.xfail(strict=True, reason=\"known bug\")
++@pytest.mark.xfail(strict=False, reason=\"known bug\")
+ def test_flaky():
+     assert run() == 1
+";
+        let hits = findings_of_hunk("tests/test_app.py", downgrade_mark);
+        assert_eq!(
+            hits,
+            ["Error python/added-skip @pytest.mark.xfail(strict=False, reason=\"known bug\")"]
+        );
+
+        let downgrade_call = "\
+ def test_flaky():
+-    pytest.xfail(\"known bug\", strict=True)
++    pytest.xfail(\"known bug\", strict = False)
+";
+        let hits_call = findings_of_hunk("tests/test_app.py", downgrade_call);
+        assert_eq!(
+            hits_call,
+            ["Error python/added-skip pytest.xfail(\"known bug\", strict = False)"]
+        );
+
+        let tighten = "\
+-@pytest.mark.xfail(strict=False, reason=\"known bug\")
++@pytest.mark.xfail(strict=True, reason=\"known bug\")
+ def test_flaky():
+     assert run() == 1
+";
+        assert_eq!(findings_of_hunk("tests/test_app.py", tighten), [""; 0]);
+
+        let expected_failure = "\
++@unittest.expectedFailure
+ def test_existing():
+     assert run() == 1
+";
+        let ef_hits = findings_of_hunk("tests/test_app.py", expected_failure);
+        assert_eq!(
+            ef_hits,
+            ["Warning python/added-conditional-skip @unittest.expectedFailure"]
+        );
     }
 
     #[test]
