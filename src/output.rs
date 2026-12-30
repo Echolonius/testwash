@@ -877,6 +877,47 @@ mod tests {
     use crate::model::{Finding, Language, Severity};
 
     #[test]
+    fn html_report_handles_550_findings_long_lines_and_escaping() {
+        use crate::model::{Report, Summary};
+
+        let long_snippet = "x".repeat(2048);
+        let findings: Vec<Finding> = (0..550)
+            .map(|i| Finding {
+                rule_id: "rust/added-ignore".into(),
+                severity: if i % 2 == 0 {
+                    Severity::Error
+                } else {
+                    Severity::Warning
+                },
+                language: Language::Rust,
+                file: format!("tests/module_{i}/café_<script>.rs"),
+                line: i + 1,
+                message: format!("Finding #{i} <img src=x onerror=alert(1)> & \"quote\""),
+                evidence: format!("#[ignore] // {long_snippet}"),
+            })
+            .collect();
+        let report = Report {
+            version: "0.25.0".into(),
+            summary: Summary::from_findings(&findings, 550),
+            findings,
+        };
+        let html = render(&report, OutputFormat::Html).unwrap();
+        assert!(html.starts_with("<!doctype html>"));
+        assert!(html.contains("default-src 'none'"));
+        assert!(html.contains("@media print"));
+        assert!(html.contains("ERRORS FOUND"));
+        assert!(html.contains("<div class=\"k\">Total Findings</div><div class=\"v\">550</div>"));
+        assert!(!html.contains("<script>"));
+        assert!(!html.contains("<img src=x"));
+        assert!(html.contains("&lt;script&gt;"));
+        assert!(html.contains("&lt;img src=x onerror=alert(1)&gt; &amp; &quot;quote&quot;"));
+        assert_eq!(
+            html.matches("<tr>\n").count() + html.matches("<tr>\r\n").count(),
+            550
+        );
+    }
+
+    #[test]
     fn github_annotations_escapes_properties_and_data() {
         use crate::model::{Report, Summary};
 
