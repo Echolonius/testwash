@@ -954,6 +954,70 @@ fn cli_junit_format_and_summary_only_mode() {
 }
 
 #[test]
+fn cli_receipt_crlf_vs_lf_keeps_metadata_and_binary_binding_stable() {
+    let lf_diff = concat!(
+        "diff --git a/tests/test_app.py b/tests/test_app.py\n",
+        "--- a/tests/test_app.py\n",
+        "+++ b/tests/test_app.py\n",
+        "@@ -1,2 +1,3 @@\n",
+        "+@pytest.mark.skip(reason=\"flaky\")\n",
+        " def test_ok():\n",
+        "     assert True\n",
+    );
+    let crlf_diff = lf_diff.replace('\n', "\r\n");
+
+    let dir = tempfile::tempdir().unwrap();
+    let run_receipt = |name: &str, diff: &str| {
+        let diff_path = dir.path().join(format!("{name}.diff"));
+        let receipt_path = dir.path().join(format!("{name}.receipt.json"));
+        std::fs::write(&diff_path, diff).unwrap();
+        let out = Command::cargo_bin("testwash")
+            .unwrap()
+            .args([
+                "--no-config",
+                "--receipt-bind-binary",
+                "--receipt",
+                receipt_path.to_str().unwrap(),
+                diff_path.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        let raw = std::fs::read_to_string(&receipt_path).unwrap();
+        let val: Value = serde_json::from_str(&raw).unwrap();
+        (raw, val)
+    };
+
+    let (raw_lf_1, lf) = run_receipt("lf1", lf_diff);
+    let (raw_lf_2, _) = run_receipt("lf2", lf_diff);
+    let (_, crlf) = run_receipt("crlf", &crlf_diff);
+
+    assert_eq!(
+        raw_lf_1, raw_lf_2,
+        "identical input must yield byte-identical receipt"
+    );
+    assert_eq!(lf["schema_version"], crlf["schema_version"]);
+    assert_eq!(lf["tool"], crlf["tool"]);
+    assert_eq!(lf["version"], crlf["version"]);
+    assert_eq!(lf["profile"], crlf["profile"]);
+    assert_eq!(lf["policy_sha256"], crlf["policy_sha256"]);
+    assert_eq!(lf["files_scanned"], crlf["files_scanned"]);
+    assert_eq!(lf["errors"], crlf["errors"]);
+    assert_eq!(lf["warnings"], crlf["warnings"]);
+    assert_eq!(lf["suppressed"], crlf["suppressed"]);
+    assert_eq!(lf["baselined"], crlf["baselined"]);
+    assert_eq!(lf["policy_modified"], crlf["policy_modified"]);
+    assert_eq!(lf["policy_weakened"], crlf["policy_weakened"]);
+    assert_eq!(lf["ci_weakened"], crlf["ci_weakened"]);
+    assert_eq!(lf["verdict"], crlf["verdict"]);
+    assert_eq!(lf["binary_sha256"], crlf["binary_sha256"]);
+    assert_ne!(
+        lf["diff_sha256"], crlf["diff_sha256"],
+        "diff_sha256 must bind to exact raw diff bytes"
+    );
+}
+
+#[test]
 fn cli_receipt_bind_binary_emits_64_hex_sha256() {
     let dir = tempfile::tempdir().unwrap();
     let receipt_path = dir.path().join("receipt.json");
