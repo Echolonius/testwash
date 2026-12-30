@@ -856,6 +856,89 @@ fn is_swallowing_catch_line(
     }
 }
 
+/// Whether `trimmed` attaches a JS/TS `.catch(...)` handler that silently swallows a rejected
+/// promise (`() => {}`, `(e) => {}`, `() => undefined`, `console.log`, `(e) => console.error(e)`).
+fn is_swallowing_promise_catch(trimmed: &str) -> bool {
+    if !trimmed.contains(".catch(") || trimmed.starts_with("//") || trimmed.starts_with("/*") {
+        return false;
+    }
+    let mut search = trimmed;
+    while let Some(idx) = search.find(".catch(") {
+        let after = &search[idx + ".catch(".len()..];
+        let mut depth = 1usize;
+        let mut end = None;
+        for (i, ch) in after.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = end else {
+            break;
+        };
+        let raw_arg = after[..close].trim();
+        let compact: String = raw_arg.chars().filter(|c| !c.is_whitespace()).collect();
+        let is_console_fn = |s: &str| {
+            matches!(
+                s,
+                "console.log" | "console.warn" | "console.error" | "console.info" | "console.debug"
+            )
+        };
+        let is_console_call = |s: &str| {
+            let s = s.trim_end_matches(';');
+            [
+                "console.log(",
+                "console.warn(",
+                "console.error(",
+                "console.info(",
+                "console.debug(",
+            ]
+            .iter()
+            .any(|prefix| s.starts_with(prefix) && s.ends_with(')'))
+        };
+        if is_console_fn(&compact) {
+            return true;
+        }
+        if let Some((_, body)) = compact.split_once("=>") {
+            let inner = body
+                .strip_prefix('{')
+                .and_then(|b| b.strip_suffix('}'))
+                .unwrap_or(body);
+            let inner = inner.trim_end_matches(';');
+            if inner.is_empty()
+                || (inner.starts_with("/*") && inner.ends_with("*/"))
+                || matches!(inner, "undefined" | "null" | "void0")
+                || is_console_call(inner)
+            {
+                return true;
+            }
+        }
+        if let Some(rest) = compact.strip_prefix("function") {
+            if let Some(params_end) = rest.find(')') {
+                let body = rest[params_end + 1..].trim();
+                if let Some(inner) = body.strip_prefix('{').and_then(|b| b.strip_suffix('}')) {
+                    let inner = inner.trim_end_matches(';');
+                    if inner.is_empty()
+                        || (inner.starts_with("/*") && inner.ends_with("*/"))
+                        || is_console_call(inner)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        search = &after[close + 1..];
+    }
+    false
+}
+
 /// Detect added dead guards, unconditional early returns before assertions,
 /// `contextlib.suppress(...)`, `catch`, `except` and `recover()` blocks that do nothing or only
 /// log, and `let _ =` in place of a checked `Result` inside test files.
@@ -934,6 +1017,15 @@ fn dead_guard_or_swallow_reason(
     ) && is_swallowing_catch_line(lang, raw_line, trimmed, prev_lines, rest_lines)
     {
         return Some("empty or log-only catch block swallows failures");
+    }
+
+    // 3b. JS/TS promise-rejection swallowing via `.catch(() => {})` or `.catch(console.log)`.
+    if matches!(
+        lang,
+        Language::JavaScript | Language::TypeScript | Language::Tsx
+    ) && is_swallowing_promise_catch(trimmed)
+    {
+        return Some("empty or log-only .catch() handler swallows promise rejections");
     }
 
     // 4. The same in Python and Go, and a `Result` that a Rust test no longer checks.
@@ -1985,6 +2077,58 @@ index 1111111..2222222 100644
             let hits: Vec<_> = collect_findings(&files)
                 .into_iter()
                 .filter(|f| f.rule_id == "deep/inequality-loosening")
+                .collect();
+            assert_eq!(hits.len(), expected, "{path} {hunk}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn dead_guard_or_swallow_catches_js_promise_catch_swallow() {
+        let cases = [
+            (
+                "tests/api.test.ts",
+                "+  await fetchData().catch(() => {});\n",
+                1,
+            ),
+            (
+                "tests/api.test.js",
+                "+  run().catch((err) => { /* ignore */ });\n",
+                1,
+            ),
+            ("tests/api.test.ts", "+  run().catch(console.log);\n", 1),
+            (
+                "tests/api.test.ts",
+                "+  run().catch((e) => console.error(e));\n",
+                1,
+            ),
+            ("tests/api.test.ts", "+  run().catch(() => undefined);\n", 1),
+            ("tests/api.test.ts", "+  run().catch(function(e) {});\n", 1),
+            // Benign handlers that assert, rethrow, or record the error stay clean.
+            (
+                "tests/api.test.ts",
+                "+  await run().catch((err) => { caught = err; });\n",
+                0,
+            ),
+            (
+                "tests/api.test.ts",
+                "+  await run().catch((err) => { throw err; });\n",
+                0,
+            ),
+            (
+                "tests/api.test.ts",
+                "+  await run().catch((err) => expect(err).toBeDefined());\n",
+                0,
+            ),
+            ("tests/api.test.ts", "+  // run().catch(() => {});\n", 0),
+        ];
+        for (path, hunk, expected) in cases {
+            let diff = format!(
+                "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,1 +1,2 @@\n{hunk}"
+            );
+            let files = crate::diff::parse_unified_diff(&diff);
+            let hits: Vec<_> = collect_findings(&files)
+                .into_iter()
+                .filter(|f| f.rule_id == "deep/dead-guard-or-swallow")
                 .collect();
             assert_eq!(hits.len(), expected, "{path} {hunk}: {hits:?}");
         }
