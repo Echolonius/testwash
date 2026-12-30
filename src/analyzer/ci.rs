@@ -764,7 +764,24 @@ impl BuildScope {
                 let statement = std::mem::take(&mut self.statement);
                 self.open_parens = 0;
                 if c == '{' {
-                    self.open_pipeline_block(statement.trim());
+                    let st = statement.trim();
+                    let in_test_stage = self
+                        .pipeline
+                        .last()
+                        .and_then(|b| b.in_test_stage)
+                        .unwrap_or(true);
+                    if in_test_stage && st.starts_with("catch") && st.contains('(') {
+                        let body = rest.trim_start();
+                        let body_compact: String =
+                            body.chars().take_while(|ch| *ch != '}').collect();
+                        let body_t = body_compact.trim();
+                        if body_t.starts_with("echo")
+                            || (body_t.is_empty() && body.starts_with('}'))
+                        {
+                            found = found.or(Some("try/catch swallows test failure"));
+                        }
+                    }
+                    self.open_pipeline_block(st);
                 } else if c == '}' {
                     self.pipeline.pop();
                 }
@@ -2256,9 +2273,22 @@ index 1111111..2222222 100644
             assert_eq!(added_config(path, &added), expected, "{path}");
         }
         // A scripted pipeline, and a hunk that starts inside a stage nobody can name.
-        let scripted =
-            ["node { stage('Test') { catchError(buildResult: null) { sh 'mvn test' } } }"];
-        assert_eq!(added_config("Jenkinsfile", &scripted), ["1: catchError"]);
+        let scripted = [
+            "node { stage('Test') { catchError(buildResult: null) { sh 'mvn test' } } }",
+            "node { stage('Test') { try { sh 'pytest' } catch (err) { echo err.toString() } } }",
+            "node { stage('Test') { try { sh 'pytest' } catch (Exception e) { } } }",
+        ];
+        assert_eq!(
+            added_config("Jenkinsfile", &scripted),
+            [
+                "1: catchError",
+                "2: try/catch swallows test failure",
+                "3: try/catch swallows test failure",
+            ]
+        );
+        // Scripted try/catch that rethrows stays clean.
+        let rethrow = ["node { stage('Test') { try { sh 'pytest' } catch (err) { throw err } } }"];
+        assert_eq!(added_config("Jenkinsfile", &rethrow), [""; 0]);
         assert_eq!(
             config_patterns(
                 "Jenkinsfile",
