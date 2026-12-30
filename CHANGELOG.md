@@ -9,7 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **GitLab Code Quality (`--format gitlab-codequality`)**. Report findings in merge requests. Fingerprints follow findings across line changes and distinguish repeated matches (#244).
+- **GitLab Code Quality (`--format gitlab-codequality`).** Report findings in merge requests. Fingerprints follow findings across line changes and distinguish repeated matches (#244).
+- **GitHub Actions workflow command annotations (`--format github-annotations`).** Emit properly escaped `::error` / `::warning` annotations inline without requiring SARIF upload permissions (#245).
+- **Streaming NDJSON output (`--format ndjson`).** Emit one compact JSON finding object per line for large monorepo pipelines (#269).
+- **JS/TS promise-rejection swallowing (`deep/dead-guard-or-swallow`).** Flag empty, comment-only, `undefined`/`null`/`void 0`, and `console.*`-only `.catch()` handlers (#235).
+- **Python `xfail` strictness downgrades (`python/added-skip`).** Flag `strict=True` changed to `strict=False` on `pytest.mark.xfail` and `pytest.xfail`, while keeping tightening clean (#234, #272).
+- **GitHub Actions `paths-ignore` test hiding (`ci/workflow-weakened`).** Flag newly added inline arrays and list items excluding test directories/globs (#270).
+- **Rust empty `Err(_)` match arms (`deep/dead-guard-or-swallow`).** Flag `Err(_) => {}` / `()` / comment-only arms swallowing failures in test files (#239).
+- **Jenkinsfile scripted `try/catch` swallowing (`ci/workflow-weakened`).** Flag empty or `echo`-only `catch` blocks in test stages while keeping rethrows clean (#233).
+- **Starter CI & policy examples.** Added Bitbucket Pipelines and Drone CI drop-in recipes (`examples/ci/`), plus Kotlin/Android Gradle and Swift/Xcode/SPM policy presets (`examples/configs/`) (#249, #250, #251).
+
+### Fixed
+
+- **XML 1.0 escaping in JUnit output (`--format junit`).** Added `escape_xml` to escape apostrophes as `&apos;` and strip disallowed C0 control characters while preserving tabs, newlines, carriage returns, and UTF-8 (#273).
+
+### Testing
+
+- Added CLI receipt determinism and binary-binding checks across CRLF vs LF line endings (#248).
+- Added a 550-finding HTML report stress test covering escaping, CSP, and `@media print` (#247).
 
 ## [0.25.0] - 2026-12-29
 
