@@ -73,8 +73,8 @@ A short, living reference for `testwash`. The **Core Concepts** section is hand-
 | `deep/dead-guard-or-swallow` | `error` | Added dead guard (if False / if (false)), constant-true or unconditional early return, contextlib.suppress, empty, comment-only or log-only catch, except or recover() block, or Rust let _ = in place of an unwrapped Result in a test file |
 | `deep/inequality-loosening` | `warning` | Replaced an exact equality assertion (== / toBe / toEqual) with an inequality check (>= / > / <= / < / toBeGreaterThan*) |
 | `diff/test-file-renamed` | `error` | Test file was renamed to a non-test path, dropping it from test discovery |
-| `diff/test-file-deleted` | `error` | Test file in a language without a dedicated AST analyzer (e.g., .dart, .swift) was deleted |
-| `diff/added-skip` | `warning` | Added skip annotation/call in a language without a dedicated AST analyzer (Kotlin @Ignore/@Disabled, Swift XCTSkip/withKnownIssue) |
+| `diff/test-file-deleted` | `error` | Test file in a language without a dedicated AST analyzer (e.g., .dart, .scala, .ex) was deleted |
+| `diff/added-skip` | `warning` | Added skip annotation/call in a language without a dedicated AST analyzer (e.g., Dart skip:, Scala ignore) |
 | `cpp/deleted-test` | `error` | C++ GoogleTest case (TEST/TEST_F/TEST_P/TYPED_TEST) was deleted |
 | `cpp/added-skip` | `error` | C++ test skip was added: GTEST_SKIP(), DISABLED_ prefix, Catch2 [.], [!hide] or [!shouldfail] tag, or doctest::skip |
 | `cpp/assertion-weakened` | `error` | C++ GoogleTest EXPECT_*/ASSERT_* assertion was weakened or removed |
