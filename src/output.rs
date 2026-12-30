@@ -59,10 +59,10 @@ fn render_junit(report: &Report) -> String {
         "<testsuites tests=\"{total}\" failures=\"{total}\" errors=\"0\">\n  <testsuite name=\"testwash\" tests=\"{total}\" failures=\"{total}\" errors=\"0\">\n"
     ));
     for f in &report.findings {
-        let cls = escape_html(&f.rule_id);
-        let name = escape_html(&format!("{}:{}", f.file, f.line));
-        let msg = escape_html(&f.message);
-        let body = escape_html(&format!(
+        let cls = escape_xml(&f.rule_id);
+        let name = escape_xml(&format!("{}:{}", f.file, f.line));
+        let msg = escape_xml(&f.message);
+        let body = escape_xml(&format!(
             "[{}] {} {}:{}: {}\n{}",
             f.severity.as_str().to_ascii_uppercase(),
             f.rule_id,
@@ -431,6 +431,24 @@ fn escape_html(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Escape text for XML 1.0 attributes/elements and strip disallowed C0 control characters
+/// (`0x00..=0x08`, `0x0B`, `0x0C`, `0x0E..=0x1F`) while preserving `\t`, `\n`, `\r`, and UTF-8.
+fn escape_xml(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            '\x00'..='\x08' | '\x0B' | '\x0C' | '\x0E'..='\x1F' => {}
             _ => out.push(ch),
         }
     }
@@ -820,6 +838,40 @@ mod tests {
     use crate::analyze_diff;
     use crate::demo::DEMO_DIFF;
     use crate::model::{Finding, Language, Severity};
+
+    #[test]
+    fn junit_escapes_xml_metacharacters_strips_control_chars_and_preserves_utf8() {
+        use crate::model::{Report, Summary};
+
+        let findings = vec![Finding {
+            rule_id: "custom/xml&\"rule\"<'1'>".into(),
+            severity: Severity::Error,
+            language: Language::Python,
+            file: "tests/日本語/a&b<\"c\">'d'.py".into(),
+            line: 42,
+            message: "Bad <tag> & \"quote\" 'apos'\x00\x08\x0B\x0C\x1F\tok".into(),
+            evidence: "assert a < b && c > \"d\" 'e'\x07\nnext".into(),
+        }];
+        let report = Report {
+            version: "test".into(),
+            summary: Summary::from_findings(&findings, 1),
+            findings,
+        };
+        let xml = render(&report, OutputFormat::Junit).unwrap();
+        assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"));
+        assert!(xml.contains("classname=\"custom/xml&amp;&quot;rule&quot;&lt;&apos;1&apos;&gt;\""));
+        assert!(
+            xml.contains("name=\"tests/日本語/a&amp;b&lt;&quot;c&quot;&gt;&apos;d&apos;.py:42\"")
+        );
+        assert!(xml
+            .contains("message=\"Bad &lt;tag&gt; &amp; &quot;quote&quot; &apos;apos&apos;\tok\""));
+        assert!(xml.contains(
+            "assert a &lt; b &amp;&amp; c &gt; &quot;d&quot; &apos;e&apos;\nnext</failure>"
+        ));
+        assert!(xml
+            .chars()
+            .all(|c| !matches!(c, '\x00'..='\x08' | '\x0B' | '\x0C' | '\x0E'..='\x1F')));
+    }
 
     #[test]
     fn gitlab_codequality_tracks_moved_lines_and_distinguishes_repeated_findings() {

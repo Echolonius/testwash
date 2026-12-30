@@ -870,6 +870,36 @@ fn cli_gitlab_codequality_writes_an_array_even_when_the_gate_fails() {
 }
 
 #[test]
+fn cli_junit_escapes_special_chars_control_chars_and_utf8_paths() {
+    let diff = concat!(
+        "diff --git \"a/tests/caf\\303\\251_a&b'c.py\" \"b/tests/caf\\303\\251_a&b'c.py\"\n",
+        "--- \"a/tests/caf\\303\\251_a&b'c.py\"\n",
+        "+++ \"b/tests/caf\\303\\251_a&b'c.py\"\n",
+        "@@ -1,2 +1,3 @@\n",
+        "+@pytest.mark.skip(reason=\"a < b & c > \\\"d\\\" 'e'\")\n",
+        " def test_xml():\n",
+        "     assert True\n",
+    );
+    let out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--format", "junit"])
+        .write_stdin(diff)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let xml = String::from_utf8(out.stdout).unwrap();
+    assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"));
+    assert!(xml.contains("<testsuites "));
+    assert!(xml.contains("<failure "));
+    assert!(xml.contains("</testsuites>\n"));
+    assert!(xml.contains("café_a&amp;b&apos;c.py"));
+    assert!(!xml.contains("a < b & c >"));
+    assert!(xml
+        .chars()
+        .all(|c| !matches!(c, '\x00'..='\x08' | '\x0B' | '\x0C' | '\x0E'..='\x1F')));
+}
+
+#[test]
 fn cli_junit_format_and_summary_only_mode() {
     let out = Command::cargo_bin("testwash")
         .unwrap()
