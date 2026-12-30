@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **GitLab Code Quality (`--format gitlab-codequality`)**. Report findings in merge requests. Fingerprints follow findings across line changes and distinguish repeated matches (#244).
+
 ## [0.25.0] - 2026-12-29
 
 ### Added

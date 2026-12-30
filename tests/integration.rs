@@ -832,6 +832,44 @@ fn list_rules_json_outputs_valid_catalog() {
 }
 
 #[test]
+fn cli_gitlab_codequality_writes_an_array_even_when_the_gate_fails() {
+    let args = ["--no-config", "--format", "gitlab-codequality"];
+    Command::cargo_bin("testwash")
+        .unwrap()
+        .args(args)
+        .write_stdin("")
+        .assert()
+        .success()
+        .stdout("[]");
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gl-code-quality-report.json");
+    Command::cargo_bin("testwash")
+        .unwrap()
+        .args(args)
+        .args(["--demo", "--no-evidence", "--output"])
+        .arg(&path)
+        .assert()
+        .code(1)
+        .stdout(predicate::str::is_empty());
+
+    let bytes = std::fs::read(path).unwrap();
+    let issues: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
+    let mut report = analyze_diff(testwash::demo::DEMO_DIFF).unwrap();
+    testwash::output::redact_evidence(&mut report);
+    assert!(!issues.is_empty());
+    assert_eq!(issues.len(), report.findings.len());
+    for (issue, f) in issues.iter().zip(report.findings) {
+        assert_eq!(issue["check_name"], f.rule_id);
+        assert_eq!(issue["description"], f.message);
+        assert_eq!(issue["location"]["path"], f.file);
+        assert_eq!(issue["location"]["lines"]["begin"], f.line);
+        assert!(issue["fingerprint"].is_string());
+        assert!(issue.get("evidence").is_none());
+    }
+}
+
+#[test]
 fn cli_junit_format_and_summary_only_mode() {
     let out = Command::cargo_bin("testwash")
         .unwrap()
