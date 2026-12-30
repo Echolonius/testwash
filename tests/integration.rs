@@ -870,6 +870,34 @@ fn cli_gitlab_codequality_writes_an_array_even_when_the_gate_fails() {
 }
 
 #[test]
+fn cli_ndjson_streams_one_json_object_per_finding() {
+    Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--format", "ndjson"])
+        .write_stdin("")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_empty());
+
+    let out = Command::cargo_bin("testwash")
+        .unwrap()
+        .args(["--no-config", "--demo", "--format", "ndjson"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let expected = analyze_diff(testwash::demo::DEMO_DIFF).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), expected.findings.len());
+    for (line, f) in lines.iter().zip(expected.findings) {
+        let obj: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(obj["rule_id"], f.rule_id);
+        assert_eq!(obj["file"], f.file);
+        assert_eq!(obj["line"], f.line);
+    }
+}
+
+#[test]
 fn cli_github_annotations_emits_workflow_commands_and_empty_when_clean() {
     Command::cargo_bin("testwash")
         .unwrap()

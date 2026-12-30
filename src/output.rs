@@ -15,6 +15,7 @@ pub enum OutputFormat {
     Junit,
     GitLabCodeQuality,
     GitHubAnnotations,
+    Ndjson,
 }
 
 /// Redact raw source snippets from every finding in place for secret-sensitive CI logs
@@ -43,6 +44,7 @@ pub fn render(report: &Report, format: OutputFormat) -> Result<String> {
         OutputFormat::Junit => Ok(render_junit(report)),
         OutputFormat::GitLabCodeQuality => render_gitlab_codequality(report),
         OutputFormat::GitHubAnnotations => Ok(render_github_annotations(report)),
+        OutputFormat::Ndjson => render_ndjson(report),
     }
 }
 
@@ -739,6 +741,16 @@ fn render_html(report: &Report) -> String {
     )
 }
 
+/// Render newline-delimited JSON (one compact JSON object per finding) for streaming pipelines.
+fn render_ndjson(report: &Report) -> Result<String> {
+    let mut out = String::new();
+    for f in &report.findings {
+        out.push_str(&serde_json::to_string(f)?);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 /// Escape a GitHub Actions workflow command property value (`file`, `title`).
 fn escape_gh_property(s: &str) -> String {
     s.replace('%', "%25")
@@ -875,6 +887,55 @@ mod tests {
     use crate::analyze_diff;
     use crate::demo::DEMO_DIFF;
     use crate::model::{Finding, Language, Severity};
+
+    #[test]
+    fn ndjson_emits_one_valid_json_object_per_finding() {
+        use crate::model::{Report, Summary};
+
+        let empty = Report {
+            version: "test".into(),
+            summary: Summary::from_findings(&[], 2),
+            findings: vec![],
+        };
+        assert_eq!(render(&empty, OutputFormat::Ndjson).unwrap(), "");
+
+        let findings = vec![
+            Finding {
+                rule_id: "rust/added-ignore".into(),
+                severity: Severity::Error,
+                language: Language::Rust,
+                file: "tests/a.rs".into(),
+                line: 3,
+                message: "Line 1\nLine 2".into(),
+                evidence: "#[ignore]".into(),
+            },
+            Finding {
+                rule_id: "python/added-skip".into(),
+                severity: Severity::Warning,
+                language: Language::Python,
+                file: "tests/test_b.py".into(),
+                line: 7,
+                message: "Added skip".into(),
+                evidence: "@pytest.mark.skip".into(),
+            },
+        ];
+        let report = Report {
+            version: "test".into(),
+            summary: Summary::from_findings(&findings, 2),
+            findings: findings.clone(),
+        };
+        let out = render(&report, OutputFormat::Ndjson).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(out.ends_with('\n'));
+        for (line, expected) in lines.iter().zip(&findings) {
+            let parsed: Finding = serde_json::from_str(line).unwrap();
+            assert_eq!(parsed.rule_id, expected.rule_id);
+            assert_eq!(parsed.file, expected.file);
+            assert_eq!(parsed.line, expected.line);
+            assert_eq!(parsed.message, expected.message);
+        }
+    }
 
     #[test]
     fn html_report_handles_550_findings_long_lines_and_escaping() {

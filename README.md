@@ -290,6 +290,7 @@ Or run `testwash --base "$BASE" --head "$HEAD" --format markdown --output testwa
 | `--format sarif` | SARIF v2.1.0 (`uriBaseId: %SRCROOT%`) for GitHub Code Scanning |
 | `--format gitlab-codequality` | [GitLab Code Quality](examples/ci/README.md#gitlab-code-quality) JSON for merge requests |
 | `--format github-annotations` | GitHub Actions workflow command annotations (`::error` / `::warning`) without SARIF permissions |
+| `--format ndjson` | Newline-delimited JSON (one compact object per finding) for streaming pipelines |
 | `--format html` | Standalone offline HTML report (zero JS, strict CSP `default-src 'none'`) |
 | `--format markdown` | Compact escaped Markdown table for GitHub PR comments |
 | `--format hook` | Agent hook output with `--hook-target <generic\|claude-code\|codex\|gemini\|cursor\|copilot\|aider>` (exit `2` blocks Claude Code/Codex/Gemini CLI/Cursor; see [`docs/HOOKS.md`](docs/HOOKS.md)) |
