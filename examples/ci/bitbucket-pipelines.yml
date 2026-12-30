@@ -1,0 +1,13 @@
+# Drop-in Bitbucket Pipelines step for testwash (merge into bitbucket-pipelines.yml)
+pipelines:
+  pull-requests:
+    '**':
+      - step:
+          name: testwash
+          image: debian:bookworm-slim
+          script:
+            - apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git
+            - curl -fsSL https://raw.githubusercontent.com/Echolonius/testwash/main/scripts/install.sh | sh
+            - export PATH="$HOME/.local/bin:$PATH"
+            - git fetch origin "$BITBUCKET_PR_DESTINATION_BRANCH"
+            - testwash --base "origin/$BITBUCKET_PR_DESTINATION_BRANCH" --head HEAD --fail-on error --format text

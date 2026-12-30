@@ -1,0 +1,18 @@
+# Drop-in Drone CI pipeline for testwash (merge into .drone.yml)
+kind: pipeline
+type: docker
+name: testwash
+
+trigger:
+  event:
+    - pull_request
+
+steps:
+  - name: check
+    image: debian:bookworm-slim
+    commands:
+      - apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git
+      - curl -fsSL https://raw.githubusercontent.com/Echolonius/testwash/main/scripts/install.sh | sh
+      - export PATH="$HOME/.local/bin:$PATH"
+      - git fetch origin "$DRONE_TARGET_BRANCH"
+      - testwash --base "origin/$DRONE_TARGET_BRANCH" --head HEAD --fail-on error --format text
