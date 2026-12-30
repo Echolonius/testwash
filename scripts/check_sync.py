@@ -143,6 +143,8 @@ def main() -> int:
         errors.append(f"ROADMAP.md rule count out of sync (expected {rule_count} toggleable rules)")
     if f"{rule_count} toggleable rules" not in status:
         errors.append(f"docs/STATUS.md rule count out of sync (expected {rule_count} toggleable rules)")
+    if f"Formula/testwash.rb" in status and f"synced to published `v{version}`" not in status:
+        errors.append(f"docs/STATUS.md Homebrew version out of sync (expected v{version})")
     if f"<strong>{rule_count} rules</strong>" not in index_html:
         errors.append(f"docs/index.html rule count out of sync (expected {rule_count} rules)")
 
@@ -150,6 +152,17 @@ def main() -> int:
         if rs_file.name not in transparency:
             rel_rs = rs_file.relative_to(REPO_ROOT).as_posix()
             errors.append(f"TRANSPARENCY.md missing source file reference for {rel_rs}")
+
+    analyzer_line = next(
+        (ln for ln in transparency.splitlines() if ln.startswith("- **Language & domain analyzers:**")),
+        "",
+    )
+    if analyzer_line:
+        seen_rs: set[str] = set()
+        for name in re.findall(r"`([a-z_]+\.rs)`", analyzer_line):
+            if name in seen_rs:
+                errors.append(f"TRANSPARENCY.md lists duplicate analyzer entry `{name}`")
+            seen_rs.add(name)
 
     cargo_toml = read_text("Cargo.toml")
     deps_match = re.search(r"\[dependencies\]\s*(.*?)(?:\n\[|\Z)", cargo_toml, re.DOTALL)

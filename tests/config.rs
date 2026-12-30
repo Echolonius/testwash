@@ -946,3 +946,22 @@ fn cli_policy_base_enforces_monotonic_tightening_and_binds_receipt() {
     assert_eq!(bin_sha.len(), 64);
     assert!(bin_sha.bytes().all(|b| b.is_ascii_hexdigit()));
 }
+
+#[test]
+fn all_example_config_presets_load_and_validate() {
+    let dir = std::path::Path::new("examples/configs");
+    let mut count = 0;
+    for entry in fs::read_dir(dir).expect("examples/configs directory should exist") {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|s| s.to_str()) == Some("toml") {
+            testwash::config::Config::from_file(&path).unwrap_or_else(|e| {
+                panic!("preset `{}` failed to validate: {e:#}", path.display())
+            });
+            count += 1;
+        }
+    }
+    assert!(
+        count >= 10,
+        "expected >=10 example config presets, found {count}"
+    );
+}

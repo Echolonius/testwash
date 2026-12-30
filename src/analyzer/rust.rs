@@ -22,6 +22,7 @@ enum AttrKind {
     Test,
     Ignore,
     Allow,
+    BareShouldPanic,
 }
 
 #[derive(Debug, Clone)]
@@ -83,6 +84,12 @@ fn classify_attribute(attr_node: Node<'_>, src: &[u8]) -> Option<AttrKind> {
             }
             if name == "allow" {
                 return Some(AttrKind::Allow);
+            }
+            if name == "should_panic" {
+                let full = normalize_ws(child.utf8_text(src).ok()?).replace(' ', "");
+                if full == "should_panic" || full == "should_panic()" {
+                    return Some(AttrKind::BareShouldPanic);
+                }
             }
         }
     }
@@ -365,6 +372,8 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
     let mut added_ignores = Vec::new();
     let mut removed_allows = Vec::new();
     let mut added_allows = Vec::new();
+    let mut removed_bare_should_panic = Vec::new();
+    let mut added_bare_should_panic = Vec::new();
     let mut all_rem_asserts = Vec::new();
     let mut all_add_asserts = Vec::new();
     let mut rem_fences = Vec::new();
@@ -405,6 +414,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
                 AttrKind::Test => removed_tests.push(attr),
                 AttrKind::Ignore => removed_ignores.push(attr),
                 AttrKind::Allow => removed_allows.push(attr),
+                AttrKind::BareShouldPanic => removed_bare_should_panic.push(attr),
             }
         }
         for attr in extract_attrs_from_side(&mut parser, &new_src, &new_map, &mut add_cases) {
@@ -412,6 +422,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
                 AttrKind::Test => added_tests.push(attr),
                 AttrKind::Ignore => added_ignores.push(attr),
                 AttrKind::Allow => added_allows.push(attr),
+                AttrKind::BareShouldPanic => added_bare_should_panic.push(attr),
             }
         }
 
@@ -586,6 +597,25 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
                 file: path.clone(),
                 line: attr.line,
                 message: format!("Added lint suppression {}", attr.evidence),
+                evidence: attr.evidence,
+            });
+        }
+
+        let (_, new_bare_should_panic) =
+            cancel_unchanged(removed_bare_should_panic, added_bare_should_panic, |a| {
+                a.key.clone()
+            });
+        for attr in new_bare_should_panic {
+            findings.push(Finding {
+                rule_id: "rust/assertion-weakened".to_string(),
+                severity: Severity::Warning,
+                language: Language::Rust,
+                file: path.clone(),
+                line: attr.line,
+                message: format!(
+                    "Added bare `{}` without `expected = ...` (accepts any panic)",
+                    attr.evidence
+                ),
                 evidence: attr.evidence,
             });
         }
@@ -843,5 +873,20 @@ index 1111111..2222222 100644
             findings_of_hunk(path, deleted),
             ["Error rust/deleted-test #[rstest]"]
         );
+    }
+
+    #[test]
+    fn catches_bare_should_panic_and_allows_expected_message() {
+        let path = "tests/panics.rs";
+        let bare = " #[test]\n+#[should_panic]\n fn blows_up() {}\n";
+        assert_eq!(
+            findings_of_hunk(path, bare),
+            ["Warning rust/assertion-weakened #[should_panic]"]
+        );
+        let with_expected =
+            " #[test]\n+#[should_panic(expected = \"invalid input\")]\n fn blows_up() {}\n";
+        assert_eq!(findings_of_hunk(path, with_expected), [""; 0]);
+        let unchanged = " #[test]\n #[should_panic]\n-let x = 1;\n+let x = 2;\n";
+        assert_eq!(findings_of_hunk(path, unchanged), [""; 0]);
     }
 }

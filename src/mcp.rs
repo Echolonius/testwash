@@ -56,6 +56,10 @@ pub fn handle_mcp_request(line: &str) -> Option<Value> {
                             "baseline": {
                                 "type": "string",
                                 "description": "Optional path to a testwash baseline JSON file for ratchet mode"
+                            },
+                            "config": {
+                                "type": "string",
+                                "description": "Optional path to a testwash.toml configuration file"
                             }
                         }
                     }
@@ -111,7 +115,12 @@ fn handle_tool_call(params: &Value) -> std::result::Result<Value, (i32, String)>
                 .get("diff")
                 .and_then(Value::as_str)
                 .ok_or((-32602, "missing string argument `diff`".to_string()))?;
-            let mut cfg = Config::default();
+            let mut cfg = if let Some(cpath) = args.get("config").and_then(Value::as_str) {
+                Config::from_file(std::path::Path::new(cpath))
+                    .map_err(|e| (-32602, format!("invalid config `{cpath}`: {e:#}")))?
+            } else {
+                Config::default()
+            };
             if let Some(p) = args.get("profile").and_then(Value::as_str) {
                 cfg.profile = Some(match p {
                     "fast" => Profile::Fast,
@@ -156,6 +165,7 @@ fn handle_tool_call(params: &Value) -> std::result::Result<Value, (i32, String)>
                     json!({
                         "id": r.id,
                         "default_severity": r.default_severity.as_str(),
+                        "maturity": r.maturity().as_str(),
                         "description": r.short_description,
                     })
                 })
@@ -179,6 +189,7 @@ fn handle_tool_call(params: &Value) -> std::result::Result<Value, (i32, String)>
                 "id": meta.id,
                 "name": meta.name,
                 "default_severity": meta.default_severity.as_str(),
+                "maturity": meta.maturity().as_str(),
                 "description": meta.short_description,
                 "remediation": crate::output::remediation_hint(meta.id),
             });
@@ -410,5 +421,59 @@ mod tests {
         });
         let bad_resp = handle_mcp_request(&bad.to_string()).unwrap();
         assert_eq!(bad_resp["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn mcp_check_diff_accepts_config_and_exposes_maturity() {
+        let rules_call = handle_mcp_request(
+            r#"{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"list_rules"}}"#,
+        )
+        .unwrap();
+        let rules: Vec<Value> =
+            serde_json::from_str(rules_call["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert!(rules.iter().all(|r| matches!(
+            r["maturity"].as_str(),
+            Some("stable" | "beta" | "experimental")
+        )));
+
+        let explain = handle_mcp_request(
+            r#"{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"explain_rule","arguments":{"rule_id":"rust/added-ignore"}}}"#,
+        )
+        .unwrap();
+        let detail: Value =
+            serde_json::from_str(explain["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(detail["maturity"], "stable");
+
+        let bad_cfg = handle_mcp_request(
+            r#"{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"check_diff","arguments":{"diff":"","config":"no_such_testwash_config.toml"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(bad_cfg["error"]["code"], -32602);
+
+        let dir = std::env::temp_dir().join(format!("testwash-mcp-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("testwash.toml");
+        std::fs::write(&cfg_path, "[rules]\n\"rust/added-ignore\" = \"off\"\n").unwrap();
+        let diff = "diff --git a/tests/a.rs b/tests/a.rs\n--- a/tests/a.rs\n+++ b/tests/a.rs\n@@ -1,2 +1,3 @@\n+#[ignore]\n #[test]\n fn t() {}\n";
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": 15,
+            "method": "tools/call",
+            "params": {
+                "name": "check_diff",
+                "arguments": {
+                    "diff": diff,
+                    "config": cfg_path.to_str().unwrap()
+                }
+            }
+        });
+        let resp = handle_mcp_request(&req.to_string()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(resp["result"]["isError"], false);
+        let parsed: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(parsed["findings"].as_array().unwrap().is_empty());
     }
 }

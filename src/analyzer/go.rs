@@ -477,13 +477,21 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 
     let (_, new_skips) = cancel_unchanged(rem.skips, add.skips, |i| i.key.clone());
     for item in new_skips {
+        let message = if item.evidence.ends_with("()") {
+            format!(
+                "Added bare Go test skip `{}` without a reason message",
+                item.evidence
+            )
+        } else {
+            format!("Added Go test skip `{}`", item.evidence)
+        };
         findings.push(Finding {
             rule_id: "go/added-skip".to_string(),
             severity: Severity::Error,
             language: Language::Go,
             file: path.clone(),
             line: item.line,
-            message: format!("Added Go test skip `{}`", item.evidence),
+            message,
             evidence: item.evidence,
         });
     }
@@ -753,5 +761,25 @@ index 1111111..2222222 100644
             findings_of_hunk("calc/add.go", &expected.replace("want", "tests")),
             [""; 0]
         );
+    }
+
+    #[test]
+    fn bare_go_skip_message_notes_missing_reason() {
+        let diff = "diff --git a/pkg/foo_test.go b/pkg/foo_test.go\n--- a/pkg/foo_test.go\n+++ b/pkg/foo_test.go\n@@ -1,4 +1,6 @@\n func TestFoo(t *testing.T) {\n+\tt.SkipNow()\n+\tt.Skip(\"requires linux\")\n }\n";
+        let parsed = crate::diff::parse_unified_diff(diff);
+        let res = analyze(&parsed[0]).unwrap();
+        let skips: Vec<_> = res
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "go/added-skip")
+            .collect();
+        assert_eq!(skips.len(), 2);
+        assert!(skips
+            .iter()
+            .any(|f| f.evidence == "t.SkipNow()" && f.message.contains("without a reason")));
+        assert!(skips
+            .iter()
+            .any(|f| f.evidence.contains("requires linux")
+                && !f.message.contains("without a reason")));
     }
 }
