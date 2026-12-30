@@ -1,0 +1,21 @@
+# Starter policy for Kotlin / Android Gradle projects.
+# Copy to `testwash.toml` at your repository root and verify with:
+#   testwash --config testwash.toml --list-rules
+
+profile = "standard"
+fail_on = "error"
+allow_inline_comments = false
+
+ignore = [
+  "build/**",
+  ".gradle/**",
+  "**/build/generated/**",
+]
+
+[rules]
+"kotlin/deleted-test" = "error"
+"kotlin/added-skip" = "error"
+"kotlin/assertion-weakened" = "error"
+"ci/workflow-weakened" = "error"
+"diff/hidden-unicode" = "error"
+"diff/policy-weakened" = "error"

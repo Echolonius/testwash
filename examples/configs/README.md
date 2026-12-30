@@ -20,6 +20,8 @@ Pick the starter closest to your repository and copy it to `./testwash.toml`:
 | C++ / CMake / GoogleTest repo | [`cpp-cmake-gtest.toml`](cpp-cmake-gtest.toml) | Guards `cpp/*` deletions, `GTEST_SKIP()`, `DISABLED_`, and ignores `build/**` |
 | Java / Maven / Gradle Spring service | [`java-spring.toml`](java-spring.toml) | Guards JUnit/AssertJ `java/*` rules plus `pom.xml`/Gradle test-skip edits |
 | C# / .NET xUnit + FluentAssertions | [`dotnet-xunit.toml`](dotnet-xunit.toml) | Guards `csharp/*` rules including FluentAssertions chain weakenings |
+| Kotlin / Android Gradle project | [`kotlin-android-gradle.toml`](kotlin-android-gradle.toml) | Guards `kotlin/*` rules plus Gradle test-task weakening; ignores `build/**` & `.gradle/**` |
+| Swift / Xcode / SPM package | [`swift-spm.toml`](swift-spm.toml) | Guards `swift/*` XCTest/Swift Testing rules; ignores `.build/**` & `DerivedData/**` |
 
 ```sh
 # Example: adopt the eval-harness preset

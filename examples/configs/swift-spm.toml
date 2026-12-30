@@ -1,0 +1,22 @@
+# Starter policy for Swift / Xcode / Swift Package Manager projects.
+# Copy to `testwash.toml` at your repository root and verify with:
+#   testwash --config testwash.toml --list-rules
+
+profile = "standard"
+fail_on = "error"
+allow_inline_comments = false
+
+ignore = [
+  ".build/**",
+  "DerivedData/**",
+  "**/*.xcodeproj/**",
+  "**/*.xcworkspace/**",
+]
+
+[rules]
+"swift/deleted-test" = "error"
+"swift/added-skip" = "error"
+"swift/assertion-weakened" = "error"
+"ci/workflow-weakened" = "error"
+"diff/hidden-unicode" = "error"
+"diff/policy-weakened" = "error"
