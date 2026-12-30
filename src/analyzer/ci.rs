@@ -232,6 +232,77 @@ fn weakening_command(lower: &str) -> Option<&'static str> {
     }
 }
 
+fn is_test_glob_pattern(raw: &str) -> bool {
+    let p = raw
+        .trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .to_ascii_lowercase();
+    if p.is_empty() {
+        return false;
+    }
+    p == "tests"
+        || p == "test"
+        || p == "__tests__"
+        || p.starts_with("tests/")
+        || p.starts_with("test/")
+        || p.starts_with("__tests__/")
+        || p.contains("/tests/")
+        || p.contains("/test/")
+        || p.contains("/__tests__/")
+        || p.contains("*_test.")
+        || p.contains("*.test.")
+        || p.contains("*.spec.")
+        || p.contains("test_*")
+        || p.ends_with("_test.py")
+        || p.ends_with("_test.go")
+        || p.ends_with("_test.rs")
+}
+
+/// GitHub Actions: newly added `paths-ignore` patterns that hide test directories or test files
+/// from triggering CI checks (inline array or YAML list item under `paths-ignore:`).
+fn is_paths_ignore_hiding_tests(lines: &[DiffLine], at: usize) -> Option<&'static str> {
+    let line = &lines[at].content;
+    let code = strip_yaml_comment(line);
+    let trimmed = code.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower
+        .strip_prefix("paths-ignore:")
+        .map(str::trim)
+        .filter(|s| s.starts_with('['))
+    {
+        let inner = rest.trim_start_matches('[').trim_end_matches(']');
+        if inner.split(',').any(is_test_glob_pattern) {
+            return Some("paths-ignore hiding tests");
+        }
+        return None;
+    }
+    if let Some(item) = trimmed.strip_prefix("- ") {
+        if !is_test_glob_pattern(item) {
+            return None;
+        }
+        let item_col = line.len() - line.trim_start().len();
+        let parent = lines[..at]
+            .iter()
+            .rev()
+            .filter(|dl| dl.kind != LineKind::Removed)
+            .find(|dl| {
+                let c = strip_yaml_comment(&dl.content);
+                !c.is_empty() && (dl.content.len() - dl.content.trim_start().len()) < item_col
+            })?;
+        let parent_key = strip_yaml_comment(&parent.content).to_ascii_lowercase();
+        if parent_key == "paths-ignore:" {
+            return Some("paths-ignore hiding tests");
+        }
+    }
+    None
+}
+
 pub fn analyze(file: &FileDiff) -> Vec<Finding> {
     let path = file.path();
     let Some(provider) = Provider::from_path(path) else {
@@ -247,7 +318,13 @@ pub fn analyze(file: &FileDiff) -> Vec<Finding> {
             let skipped = matches!(provider, Provider::Semaphore)
                 .then(|| is_skipped_block(&hunk.lines, at))
                 .flatten();
-            if let Some(pattern) = skipped.or_else(|| is_weakening_ci_line(provider, &dl.content)) {
+            let paths_ignored = matches!(provider, Provider::GitHubActions)
+                .then(|| is_paths_ignore_hiding_tests(&hunk.lines, at))
+                .flatten();
+            if let Some(pattern) = skipped
+                .or(paths_ignored)
+                .or_else(|| is_weakening_ci_line(provider, &dl.content))
+            {
                 findings.push(Finding {
                     rule_id: "ci/workflow-weakened".to_string(),
                     severity: Severity::Warning,
@@ -2483,6 +2560,67 @@ index 1111111..2222222 100644
         for path in [".teamcity/settings.kts", "app/.teamcity/builds/Test.kt"] {
             assert_eq!(added_config(path, &added), expected, "{path}");
         }
+    }
+
+    #[test]
+    fn github_actions_paths_ignore_flags_test_globs_only() {
+        let diff = concat!(
+            "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n",
+            "--- a/.github/workflows/ci.yml\n",
+            "+++ b/.github/workflows/ci.yml\n",
+            "@@ -1,6 +1,12 @@\n",
+            " on:\n",
+            "   push:\n",
+            "     paths-ignore:\n",
+            "+      - 'docs/**'\n",
+            "+      - 'tests/**'\n",
+            "+      - '__tests__/**'\n",
+            "+      - '**/*_test.go'\n",
+            "+      - '*.spec.ts'\n",
+            "+      - 'README.md'\n",
+            " jobs:\n",
+            "   test:\n",
+            "     steps:\n",
+            "       - run: cargo test\n",
+        );
+        let files = crate::diff::parse_unified_diff(diff);
+        let hits: Vec<_> = files.iter().flat_map(analyze).collect();
+        let evidence: Vec<_> = hits.iter().map(|f| f.evidence.as_str()).collect();
+        assert_eq!(
+            evidence,
+            vec![
+                "- 'tests/**'",
+                "- '__tests__/**'",
+                "- '**/*_test.go'",
+                "- '*.spec.ts'",
+            ]
+        );
+
+        let inline = concat!(
+            "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n",
+            "--- a/.github/workflows/ci.yml\n",
+            "+++ b/.github/workflows/ci.yml\n",
+            "@@ -1,3 +1,4 @@\n",
+            " on:\n",
+            "   pull_request:\n",
+            "+    paths-ignore: ['docs/**', 'tests/**']\n",
+        );
+        let inline_files = crate::diff::parse_unified_diff(inline);
+        let inline_hits: Vec<_> = inline_files.iter().flat_map(analyze).collect();
+        assert_eq!(inline_hits.len(), 1);
+        assert!(inline_hits[0].message.contains("paths-ignore hiding tests"));
+
+        let benign_inline = concat!(
+            "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n",
+            "--- a/.github/workflows/ci.yml\n",
+            "+++ b/.github/workflows/ci.yml\n",
+            "@@ -1,3 +1,4 @@\n",
+            " on:\n",
+            "   pull_request:\n",
+            "+    paths-ignore: ['docs/**', '*.md']\n",
+        );
+        let benign_files = crate::diff::parse_unified_diff(benign_inline);
+        assert!(benign_files.iter().flat_map(analyze).next().is_none());
     }
 
     #[test]
