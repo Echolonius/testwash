@@ -724,6 +724,45 @@ fn in_visible_non_test_fn(indent: usize, prev: &[DiffLine]) -> bool {
     false
 }
 
+/// Whether `trimmed` is a Rust `match` arm that silently swallows an `Err(...)` variant
+/// (`Err(_) => {}`, `Err(_) => ()`, `Err(e) => { /* ignore */ }`).
+fn is_rust_swallowing_err_arm(trimmed: &str, rest: &[DiffLine]) -> bool {
+    let Some(err_idx) = trimmed.find("Err(") else {
+        return false;
+    };
+    let tail = &trimmed[err_idx..];
+    let Some((_, rhs)) = tail.split_once("=>") else {
+        return false;
+    };
+    let mut rhs = rhs.trim();
+    if let Some((arm, _)) = rhs.split_once('}') {
+        if rhs.starts_with('{') {
+            rhs = &rhs[..arm.len() + 1];
+        }
+    }
+    let compact: String = rhs
+        .trim_end_matches(',')
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if matches!(compact.as_str(), "{}" | "()") {
+        return true;
+    }
+    if let Some(inner) = compact.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+        let inner = inner.trim_end_matches(';');
+        if inner.is_empty() || (inner.starts_with("/*") && inner.ends_with("*/")) {
+            return true;
+        }
+    }
+    if compact == "{" {
+        let next_sig = new_side(rest)
+            .map(str::trim)
+            .find(|s| !s.is_empty() && !s.starts_with("//"));
+        return matches!(next_sig, Some("}") | Some("},"));
+    }
+    false
+}
+
 /// Whether `trimmed` opens a `let _ = EXPR;` in a Rust test where the change takes away a check of
 /// the same `EXPR` by `.unwrap()`, `.expect(...)` or `?`.
 fn is_dropped_result_check(
@@ -1038,6 +1077,9 @@ fn dead_guard_or_swallow_reason(
         }
         Language::Rust if is_dropped_result_check(raw_line, trimmed, prev_lines, rest_lines) => {
             Some("ignored Result in place of a checked one")
+        }
+        Language::Rust if is_rust_swallowing_err_arm(trimmed, rest_lines) => {
+            Some("empty Err(_) match arm swallows failures")
         }
         _ => None,
     };
@@ -1992,6 +2034,29 @@ index 1111111..2222222 100644
         let fake = "func (f *fakeServer) handle() {\n\tdefer func() { recover() }()\n\tf.run()\n}";
         let hits = dead_guard_or_swallow_hits("run_test.go", fake);
         assert!(hits.is_empty(), "{hits:?}");
+    }
+
+    #[test]
+    fn dead_guard_or_swallow_catches_rust_empty_err_arm() {
+        for change in [
+            "-    res.unwrap();\n+    match res { Ok(_) => {}, Err(_) => {} }",
+            "-    res.unwrap();\n+    match res {\n+        Ok(v) => check(v),\n+        Err(_) => {},\n+    }",
+            "-    res.unwrap();\n+    match res {\n+        Ok(_) => {}\n+        Err(_e) => (),\n+    }",
+            "-    res.unwrap();\n+    match res {\n+        Ok(_) => {}\n+        Err(_) => {\n+            // ignore\n+        }\n+    }",
+        ] {
+            let hunk = format!(" #[tokio::test]\n async fn saves() {{\n{change}\n }}\n");
+            let hits = dead_guard_or_swallow_hunk_hits("tests/store.rs", &hunk);
+            assert_eq!(hits.len(), 1, "{change}: {hits:?}");
+        }
+        // Assertions/panics inside Err arms stay clean.
+        for benign in [
+            "+    match res {\n+        Ok(_) => {}\n+        Err(e) => panic!(\"{e}\"),\n+    }",
+            "+    match res {\n+        Ok(_) => {}\n+        Err(e) => assert!(e.is_invalid()),\n+    }",
+        ] {
+            let hunk = format!(" #[tokio::test]\n async fn saves() {{\n{benign}\n }}\n");
+            let hits = dead_guard_or_swallow_hunk_hits("tests/store.rs", &hunk);
+            assert!(hits.is_empty(), "{benign}: {hits:?}");
+        }
     }
 
     #[test]
