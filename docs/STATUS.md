@@ -6,12 +6,12 @@ This file is the single source of truth for any new conversation, collaborator, 
 
 ## Snapshot
 
-- **Latest tag:** `v0.25.0` (64 rules including full Kotlin & Swift AST analyzers, `ci/workflow-weakened` across 10 CI/build systems, fluent AssertJ/FluentAssertions weakening, parameterized case-loss tracking, `--format junit`, `--summary-only`, deterministic `remediation` hints in hook & MCP outputs, and live 30-PR Google/OSS audit)
+- **Latest tag:** `v0.25.0` (64 rules including full Kotlin & Swift AST analyzers, `ci/workflow-weakened` across 10+ CI/build systems, fluent AssertJ/FluentAssertions weakening, parameterized case-loss tracking, `--format junit`, `--format gitlab-codequality`, `--format github-annotations`, `--format ndjson`, `--summary-only`, deterministic `remediation` hints in hook & MCP outputs, and live 30-PR Google/OSS audit)
 - **Languages (11 + CI/build configs):** Rust, Python, TypeScript/JavaScript, Go, Java, C#/.NET, Ruby, PHP, C++, Kotlin, Swift, GitHub Actions, GitLab CI, CircleCI, Buildkite, Azure Pipelines, Jenkinsfile, Bitbucket, Drone, Travis, Woodpecker, AppVeyor, Semaphore, TeamCity, Bazel, Maven, Gradle, Make, just, Task, `nextest`
 - **Rules:** 64 toggleable rules across `fast` / `standard` / `strict` profiles (+ opt-in `agent/*`, `deep/early-exit-bypass`, `deep/dead-guard-or-swallow`, `deep/prod-test-env-branch`, `deep/hardcoded-return-in-prod`, `deep/operator-overload-in-test`)
-- **Local tests:** 319/319 Rust + 9/9 Python script tests passing, `clippy -D warnings` clean, `fmt` clean
+- **Local tests:** 337/337 Rust (231 unit + 24 config + 35 integration + 47 rigor) + 4/4 regression fixtures passing, `clippy -D warnings` clean, `fmt` clean
 - **GitHub repo settings:** Discussions enabled (`has_discussions: true`), high-intent AI-agent & CI discovery topics set
-- **GitHub traction (as of 2026-12-29):** 1 total star, **18 forks**, 0 watchers, **56 open issues**
+- **GitHub traction (as of 2026-12-29):** 1 total star, **18 forks**, 0 watchers, **38 open issues**
 
 ## Distribution Readiness
 
