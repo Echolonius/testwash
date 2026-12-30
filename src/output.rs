@@ -13,6 +13,7 @@ pub enum OutputFormat {
     Markdown,
     Hook,
     Junit,
+    GitLabCodeQuality,
 }
 
 /// Redact raw source snippets from every finding in place for secret-sensitive CI logs
@@ -39,6 +40,7 @@ pub fn render(report: &Report, format: OutputFormat) -> Result<String> {
         OutputFormat::Markdown => Ok(render_markdown(report)),
         OutputFormat::Hook => render_hook(report, report.summary.total > 0),
         OutputFormat::Junit => Ok(render_junit(report)),
+        OutputFormat::GitLabCodeQuality => render_gitlab_codequality(report),
     }
 }
 
@@ -706,6 +708,39 @@ fn render_html(report: &Report) -> String {
     )
 }
 
+/// GitLab folds results with the same fingerprint into one issue. Use the
+/// existing line-independent baseline key and number identical occurrences
+/// so shifting lines keeps the same issues and repeated matches stay visible.
+fn render_gitlab_codequality(report: &Report) -> Result<String> {
+    use crate::baseline::BaselineEntry;
+    use crate::receipt::sha256_hex;
+    use std::collections::BTreeMap;
+
+    let mut occurrences = BTreeMap::new();
+    let mut issues = Vec::with_capacity(report.findings.len());
+    for f in &report.findings {
+        let key = BaselineEntry::from_finding(f);
+        let count = occurrences.entry(key.clone()).or_insert(0usize);
+        *count += 1;
+        let fingerprint = sha256_hex(&serde_json::to_vec(&(&key, *count))?);
+        let severity = match f.severity {
+            Severity::Error => "major",
+            Severity::Warning => "minor",
+        };
+        issues.push(json!({
+            "description": f.message,
+            "check_name": f.rule_id,
+            "fingerprint": fingerprint,
+            "severity": severity,
+            "location": {
+                "path": key.file,
+                "lines": { "begin": f.line.max(1) }
+            }
+        }));
+    }
+    Ok(serde_json::to_string_pretty(&issues)?)
+}
+
 fn render_sarif(report: &Report) -> Value {
     let rules: Vec<Value> = RULES
         .iter()
@@ -774,6 +809,55 @@ mod tests {
     use crate::analyze_diff;
     use crate::demo::DEMO_DIFF;
     use crate::model::{Finding, Language, Severity};
+
+    #[test]
+    fn gitlab_codequality_tracks_moved_lines_and_distinguishes_repeated_findings() {
+        use crate::model::{Report, Summary};
+
+        let first = Finding {
+            rule_id: "custom/skip".into(),
+            severity: Severity::Error,
+            language: Language::Rust,
+            file: r".\tests\café.rs".into(),
+            line: 0,
+            message: "Added \"skip\"\nagain".into(),
+            evidence: "skip()".into(),
+        };
+        let mut second = first.clone();
+        second.line = 7;
+        let findings = vec![first, second];
+        let mut report = Report {
+            version: "test".into(),
+            summary: Summary::from_findings(&findings, 1),
+            findings,
+        };
+        let issues = |r: &Report| {
+            let s = render(r, OutputFormat::GitLabCodeQuality).unwrap();
+            serde_json::from_str::<Vec<serde_json::Value>>(&s).unwrap()
+        };
+        let original = issues(&report);
+        assert_eq!(original[0]["location"]["path"], "tests/café.rs");
+        assert_eq!(original[0]["location"]["lines"]["begin"], 1);
+        assert_eq!(original[0]["description"], report.findings[0].message);
+        assert_eq!(original[0]["severity"], "major");
+        assert_eq!(original[1]["location"]["lines"]["begin"], 7);
+        assert_ne!(original[0]["fingerprint"], original[1]["fingerprint"]);
+
+        for f in &mut report.findings {
+            f.line += 20;
+            f.file = "tests/café.rs".into();
+        }
+        for (a, b) in original.iter().zip(issues(&report)) {
+            assert_eq!(a["fingerprint"], b["fingerprint"]);
+        }
+        report.findings[1].severity = Severity::Warning;
+        assert_eq!(issues(&report)[1]["severity"], "minor");
+        report.findings[0].evidence = "another_skip()".into();
+        assert_ne!(
+            original[0]["fingerprint"],
+            issues(&report)[0]["fingerprint"]
+        );
+    }
 
     #[test]
     fn text_clean_report_includes_scanned_file_count() {

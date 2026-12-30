@@ -68,7 +68,7 @@ cargo run -- --print-default-config
 - **Analyzer orchestration & cross-file move cancellation:** [`src/analyzer/mod.rs`](src/analyzer/mod.rs)
 - **Language & domain analyzers:** [`rust.rs`](src/analyzer/rust.rs), [`python.rs`](src/analyzer/python.rs), [`js.rs`](src/analyzer/js.rs), [`go.rs`](src/analyzer/go.rs), [`java.rs`](src/analyzer/java.rs), [`csharp.rs`](src/analyzer/csharp.rs), [`fluent.rs`](src/analyzer/fluent.rs), [`cases.rs`](src/analyzer/cases.rs), [`ruby.rs`](src/analyzer/ruby.rs), [`php.rs`](src/analyzer/php.rs), [`cpp.rs`](src/analyzer/cpp.rs), [`kotlin.rs`](src/analyzer/kotlin.rs), [`swift.rs`](src/analyzer/swift.rs), [`ci.rs`](src/analyzer/ci.rs), [`deep.rs`](src/analyzer/deep.rs), [`aliases.rs`](src/analyzer/aliases.rs), [`agent_config.rs`](src/analyzer/agent_config.rs)
 - **Semantic policy diff & deterministic receipt:** [`src/policy_diff.rs`](src/policy_diff.rs), [`src/receipt.rs`](src/receipt.rs), [`schemas/receipt.schema.json`](schemas/receipt.schema.json), [`schemas/report.schema.json`](schemas/report.schema.json)
-- **Output renderers (`text`, `json`, `sarif`, `html`, `markdown`, `hook` + `--hook-target`):** [`src/output.rs`](src/output.rs)
+- **Output renderers (`text`, `json`, `sarif`, `gitlab-codequality`, `html`, `markdown`, `hook` + `--hook-target`):** [`src/output.rs`](src/output.rs)
 - **Stdio MCP server (zero-dep, offline):** [`src/mcp.rs`](src/mcp.rs)
 - **Opt-in isolated worktree verifier (refuses without `--allow-exec`):** [`src/verify.rs`](src/verify.rs)
 - **CI-only workflows (never affect the offline binary):** `.github/workflows/ci.yml`, `release.yml`, `scorecard.yml`, and opt-in secret-gated `codex-review.yml`
