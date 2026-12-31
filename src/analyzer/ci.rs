@@ -711,7 +711,7 @@ impl BuildScope {
         let lower = command.to_ascii_lowercase();
         self.ran_tests |= shell_commands(&lower).any(runs_tests);
         if self.in_test_target {
-            weakening_recipe(command).filter(|_| !starts_with_cleanup(&lower))
+            weakening_recipe(command)
         } else {
             swallowed_test_command(&lower)
         }
@@ -867,7 +867,7 @@ fn weakened_script(code: &str, is_test: Option<bool>) -> Option<&'static str> {
     if is_test == Some(false) {
         swallowed_test_command(code)
     } else {
-        weakening_command(code).filter(|_| !starts_with_cleanup(code))
+        weakening_command(after_cleanup(code))
     }
 }
 
@@ -881,8 +881,28 @@ fn shell_commands(code: &str) -> impl Iterator<Item = &str> {
     code.split(['|', ';', '&']).map(str::trim)
 }
 
-fn starts_with_cleanup(code: &str) -> bool {
-    shell_commands(code).next().is_some_and(is_cleanup)
+/// `; cargo test` of `docker rm -f db || true; cargo test`: a clean-up at the start may fail, what
+/// follows it may not.
+fn after_cleanup(code: &str) -> &str {
+    let mut end = 0;
+    let mut commands = code.split_inclusive(['|', ';', '&']).peekable();
+    while let Some(part) = commands.next() {
+        // A quote or a bracket can close the string that holds the script.
+        let command = part.trim_matches(['|', ';', '&', ' ', '"', '\'', '}', ')']);
+        let is_cleaning = match command {
+            "exit 0" | "return 0" => end > 0 && commands.peek().is_none(),
+            "true" | ":" => end > 0,
+            // Nothing between `||`, the `1` of `2>&1`, or what follows `&>`.
+            _ if command.bytes().all(|b| b.is_ascii_digit()) || command.starts_with('>') => end > 0,
+            _ => is_cleanup(command),
+        };
+        if !is_cleaning {
+            break;
+        }
+        end += part.len();
+    }
+    // The operator stays: it says whether the next command counts, as in `|| exit 0; cargo test`.
+    &code[code[..end].trim_end_matches(['|', ';', '&', ' ']).len()..]
 }
 
 /// Where a Groovy string ends, given the text after its opening quote.
@@ -1174,7 +1194,8 @@ fn weakening_recipe(recipe: &str) -> Option<&'static str> {
         return Some("no-op recipe");
     }
     let ignores_status = code[..code.len() - command.len()].contains('-');
-    weakening_command(command).or((ignores_status && runs_tests(command)).then_some("-"))
+    weakening_command(after_cleanup(command))
+        .or((ignores_status && runs_tests(command)).then_some("-"))
 }
 
 fn runs_tests(command: &str) -> bool {
@@ -2258,6 +2279,25 @@ index 1111111..2222222 100644
     }
 
     #[test]
+    fn a_test_after_a_cleanup_counts() {
+        let added = [
+            "test:",
+            "\trm -rf out; cargo test || true",
+            "\tdocker rm -f db || true; npm test || exit 0",
+            "\tdocker rm -f db || exit 0; npm test",
+        ];
+        let expected = ["2: || true", "3: || exit 0", "4: || exit 0"];
+        assert_eq!(added_config("Makefile", &added), expected);
+        assert_eq!(
+            added_config(
+                "Taskfile.yml",
+                &["tasks:", "  test: rm -rf out; cargo test || true"]
+            ),
+            ["2: || true"]
+        );
+    }
+
+    #[test]
     fn makefile_edits_that_keep_the_tests_stay_clean() {
         let benign = [
             ".PHONY: test",
@@ -2272,6 +2312,11 @@ index 1111111..2222222 100644
             "\t-rm -rf test",
             "\t@echo \"# tests\"",
             "\tcargo test --locked",
+            "\tdocker rm -f db || true",
+            "\t@docker stop db >/dev/null 2>&1 || true; docker rm db &>/dev/null || :; cargo test",
+            "\trm -rf out \\",
+            "\t\t|| true; \\",
+            "\tcargo test --all",
             "lint: test",
             "\t-cargo clippy",
         ];
@@ -2524,6 +2569,7 @@ index 1111111..2222222 100644
             "    # cargo test || true",
             "    -rm -rf test",
             "    cargo test --locked",
+            "    docker rm -f db || true",
             "lint: test",
             "    -cargo clippy",
         ];
@@ -2602,6 +2648,7 @@ index 1111111..2222222 100644
             "    cmds:",
             "      # - cargo test || true",
             "      - docker rm -f db || true",
+            "      - docker rm -f db || true; cargo test",
             "      - cmd: cargo test",
             "        ignore_error: false",
             "      - defer: ./stop.sh || true",

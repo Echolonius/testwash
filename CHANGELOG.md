@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **XML 1.0 escaping in JUnit output (`--format junit`).** Added `escape_xml` to escape apostrophes as `&apos;` and strip disallowed C0 control characters while preserving tabs, newlines, carriage returns, and UTF-8 (#273).
+- **Clean-up commands in test targets (`ci/workflow-weakened`).** A line such as `docker rm -f db || true` in a test target of a Makefile or a justfile is no longer reported. A test after a clean-up on the same line (`rm -rf out; cargo test || true`) now is, also in a Jenkinsfile, a TeamCity script and a Taskfile.
+- **C# lost cases (`csharp/deleted-test`).** The message no longer shows an internal placeholder as the name of a method that stands outside the diff.
 
 ### Testing
 

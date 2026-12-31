@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use tree_sitter::{Node, Parser};
 
-use crate::analyzer::cases::{Case, CaseKind, Cases};
+use crate::analyzer::cases::{Case, CaseKind, Cases, UNSEEN};
 use crate::analyzer::fluent::{FluentChain, FluentChecks};
 use crate::analyzer::{
     build_hunk_side, cancel_unchanged, is_self_comparison, is_test_path, normalize_ws,
@@ -24,8 +24,6 @@ struct CsAssert {
     evidence: String,
     norm: String,
 }
-
-const DUMMY_METHOD: &str = "__tw_dummy__";
 
 fn new_parser() -> Result<Parser> {
     let mut parser = Parser::new();
@@ -286,7 +284,7 @@ fn extract_side_items(
         .lines()
         .rfind(|l| !l.trim().is_empty())
         .is_some_and(|l| l.trim_start().starts_with('['));
-    let padded = format!("{raw_snippet}\nvoid {DUMMY_METHOD}() {{}}\n");
+    let padded = format!("{raw_snippet}\nvoid {UNSEEN}() {{}}\n");
     let raw_snippet = if ends_with_attr {
         padded.as_str()
     } else {
@@ -346,8 +344,7 @@ fn extract_side_items(
                         });
                     }
                 }
-                let has_test =
-                    method != DUMMY_METHOD && attrs.iter().any(|(_, text)| is_test_attr(text));
+                let has_test = method != UNSEEN && attrs.iter().any(|(_, text)| is_test_attr(text));
                 if has_test {
                     if let Some(name_node) = node.child_by_field_name("name") {
                         if let Ok(name) = name_node.utf8_text(src) {
@@ -499,17 +496,17 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
         .collect();
     let out_added_tests = add_tests_left.into_iter().map(|i| i.key).collect();
 
-    for (case, count) in rem.cases.lost(add.cases) {
-        findings.push(Finding {
-            rule_id: "csharp/deleted-test".to_string(),
-            severity: Severity::Error,
-            language: Language::CSharp,
-            file: path.clone(),
-            line: case.line,
-            message: format!("C# test method `{}` lost {count} of its cases", case.method),
-            evidence: format!("[{}]", case.text),
-        });
-    }
+    let lost_cases = rem.cases.lost_findings(
+        add.cases,
+        "csharp/deleted-test",
+        Language::CSharp,
+        &path,
+        "C# test method",
+    );
+    findings.extend(lost_cases.into_iter().map(|finding| Finding {
+        evidence: format!("[{}]", finding.evidence),
+        ..finding
+    }));
 
     let (_, new_skips) = cancel_unchanged(rem.skips, add.skips, |i| i.key.clone());
     for item in new_skips {
@@ -608,6 +605,7 @@ pub fn analyze(file: &FileDiff) -> Result<FileAnalysis> {
 #[cfg(test)]
 mod tests {
     use crate::analyzer::findings_of_hunk;
+    use crate::diff::parse_unified_diff;
 
     const PATH: &str = "tests/CalcTests.cs";
 
@@ -634,6 +632,13 @@ mod tests {
             findings_of_hunk(PATH, hunk),
             ["Error csharp/deleted-test [InlineData(1)]"]
         );
+        let diff = format!(
+            "diff --git a/{PATH} b/{PATH}\n--- a/{PATH}\n+++ b/{PATH}\n@@ -9,5 +9,4 @@\n{hunk}"
+        );
+        let findings = super::analyze(&parse_unified_diff(&diff)[0])
+            .unwrap()
+            .findings;
+        assert_eq!(findings[0].message, "C# test method lost 1 of its cases");
     }
 
     #[test]
