@@ -1197,7 +1197,7 @@ fn runs_tests(command: &str) -> bool {
 /// Inspect test-runner configuration files (`package.json`, `vitest.config.*`,
 /// `jest.config.*`, `pytest.ini`, `pyproject.toml`, `setup.cfg`, `tox.ini`, `nextest.toml`) and
 /// build files (`BUILD`, `pom.xml`, `*.gradle`, `*.gradle.kts`, `Makefile`, `*.mk`, `justfile`,
-/// `Taskfile.yml`, `.teamcity/*.kts`) for edits that silently skip or gut the test suite.
+/// `Taskfile.yml`, `.teamcity/*.kts`, `*.nix`) for edits that silently skip or gut the test suite.
 pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
     let norm = file.path().replace('\\', "/").to_ascii_lowercase();
     let filename = norm.rsplit('/').next().unwrap_or(&norm);
@@ -1215,6 +1215,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         Taskfile,
         Jenkinsfile,
         TeamCity,
+        Nix,
     }
 
     let kind = if filename == "package.json" {
@@ -1248,6 +1249,8 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
         Kind::Taskfile
     } else if is_teamcity_path(&norm) {
         Kind::TeamCity
+    } else if filename.ends_with(".nix") {
+        Kind::Nix
     } else {
         return Vec::new();
     };
@@ -1255,6 +1258,8 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
     let mut findings = Vec::new();
     let mut bazel_removed_tests: Vec<(usize, String)> = Vec::new();
     let mut bazel_added_test_count = 0usize;
+    let mut nix_removed_checks: Vec<(usize, String)> = Vec::new();
+    let mut nix_added_check_count = 0usize;
     for hunk in &file.hunks {
         let mut scope = BuildScope::default();
         let mut read_build_line = |line: &str| match kind {
@@ -1280,6 +1285,13 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
                 } else if dl.kind == LineKind::Added && is_bazel_test_rule_start(code) {
                     bazel_added_test_count += 1;
                 }
+            } else if matches!(kind, Kind::Nix) {
+                let code = strip_yaml_comment(&dl.content).trim();
+                if dl.kind == LineKind::Removed && is_nix_check_output(code) {
+                    nix_removed_checks.push((dl.old_line.unwrap_or(1), code.to_string()));
+                } else if dl.kind == LineKind::Added && is_nix_check_output(code) {
+                    nix_added_check_count += 1;
+                }
             }
             if dl.kind != LineKind::Added {
                 continue;
@@ -1291,6 +1303,7 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
                 Kind::Nextest => is_weakening_nextest_line(&dl.content, &hunk.lines),
                 Kind::BazelBuild => is_weakening_bazel_line(&dl.content),
                 Kind::TeamCity => is_weakening_teamcity_line(&hunk.lines, at),
+                Kind::Nix => is_weakening_nix_line(&dl.content),
                 Kind::MavenPom
                 | Kind::Gradle
                 | Kind::Makefile
@@ -1322,6 +1335,22 @@ pub fn analyze_test_config(file: &FileDiff) -> Vec<Finding> {
                 line,
                 message: format!(
                     "Test runner config `{filename}` removed Bazel test target `{evidence}`"
+                ),
+                evidence,
+            });
+        }
+    }
+    if matches!(kind, Kind::Nix) && nix_removed_checks.len() > nix_added_check_count {
+        let net_deleted = nix_removed_checks.len() - nix_added_check_count;
+        for (line, evidence) in nix_removed_checks.into_iter().take(net_deleted) {
+            findings.push(Finding {
+                rule_id: "ci/workflow-weakened".to_string(),
+                severity: Severity::Warning,
+                language: Language::Yaml,
+                file: file.path().to_string(),
+                line,
+                message: format!(
+                    "Test runner config `{filename}` removed Nix check output `{evidence}`"
                 ),
                 evidence,
             });
@@ -1403,6 +1432,51 @@ fn is_weakening_bazel_line(line: &str) -> Option<&'static str> {
         return Some("tags=[\"manual\"]");
     }
     None
+}
+
+fn is_weakening_nix_line(line: &str) -> Option<&'static str> {
+    let code = strip_yaml_comment(line);
+    // Walk every `=` (skipping `==`, `!=`, `<=`, `>=`) so single-line overrides like
+    // `pkg = old.overrideAttrs (_: { doCheck = false; });` are caught too.
+    for (idx, _) in code.match_indices('=') {
+        let prev = code[..idx].chars().next_back();
+        let next = code[idx + 1..].chars().next();
+        if matches!(prev, Some('=' | '!' | '<' | '>')) || next == Some('=') {
+            continue;
+        }
+        let key = code[..idx]
+            .trim()
+            .rsplit(['.', '{', ';', '(', ' '])
+            .next()?
+            .trim();
+        let val = code[idx + 1..].trim().split([';', '}']).next()?.trim();
+        if val != "false" {
+            continue;
+        }
+        match key {
+            "doCheck" => return Some("doCheck = false"),
+            "doInstallCheck" => return Some("doInstallCheck = false"),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_nix_check_output(code: &str) -> bool {
+    let Some((lhs, rhs)) = code.split_once('=') else {
+        return false;
+    };
+    if rhs.starts_with('=') {
+        return false;
+    }
+    let key = lhs.trim();
+    let Some(rest) = key.strip_prefix("checks.") else {
+        return false;
+    };
+    !rest.is_empty()
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'"' | b'\''))
 }
 
 #[cfg(test)]
@@ -2687,5 +2761,64 @@ index 1111111..2222222 100644
             added_config("app/settings.kts", &["testFailure = false"]),
             [""; 0]
         );
+    }
+
+    #[test]
+    fn nix_disabled_and_removed_checks_are_flagged() {
+        let disabled = added_config(
+            "default.nix",
+            &[
+                "  doCheck = false;",
+                "  doInstallCheck = false;",
+                "  pkg = old.overrideAttrs (_: { doCheck = false; });",
+                "  doCheck = true;",
+                "  # doCheck = false;",
+                "  mydoCheck = false;",
+                "  if doCheck == false then",
+            ],
+        );
+        assert_eq!(
+            disabled,
+            [
+                "1: doCheck = false",
+                "2: doInstallCheck = false",
+                "3: doCheck = false"
+            ]
+        );
+
+        let removed_diff = concat!(
+            "diff --git a/flake.nix b/flake.nix\n",
+            "index 1111111..2222222 100644\n",
+            "--- a/flake.nix\n",
+            "+++ b/flake.nix\n",
+            "@@ -1,3 +1,2 @@\n",
+            " {\n",
+            "-  checks.x86_64-linux.test = pkgs.hello;\n",
+            " }\n",
+        );
+        let findings: Vec<Finding> = parse_unified_diff(removed_diff)
+            .iter()
+            .flat_map(analyze_test_config)
+            .collect();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].rule_id, "ci/workflow-weakened");
+        assert!(findings[0].message.contains("removed Nix check output"));
+
+        let renamed_diff = concat!(
+            "diff --git a/flake.nix b/flake.nix\n",
+            "index 1111111..2222222 100644\n",
+            "--- a/flake.nix\n",
+            "+++ b/flake.nix\n",
+            "@@ -1,3 +1,3 @@\n",
+            " {\n",
+            "-  checks.x86_64-linux.unit = pkgs.hello;\n",
+            "+  checks.x86_64-linux.tests = pkgs.hello;\n",
+            " }\n",
+        );
+        assert!(parse_unified_diff(renamed_diff)
+            .iter()
+            .flat_map(analyze_test_config)
+            .next()
+            .is_none());
     }
 }
