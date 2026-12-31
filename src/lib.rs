@@ -210,7 +210,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let lower = path.to_ascii_lowercase();
             let is_known_unsupported_test_ext = [
                 ".dart", ".swift", ".kt", ".kts", ".m", ".mm", ".scala", ".ex", ".exs", ".zig",
-                ".lua", ".hs", ".r", ".t", ".jl", ".clj", ".cljs", ".erl", ".ml",
+                ".lua", ".hs", ".r", ".t", ".jl", ".clj", ".cljs", ".erl", ".ml", ".bats",
             ]
             .iter()
             .any(|ext| lower.ends_with(ext));
@@ -242,6 +242,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let is_clojure = lower.ends_with(".clj") || lower.ends_with(".cljs");
             let is_erlang = lower.ends_with(".erl");
             let is_ocaml = lower.ends_with(".ml");
+            let is_bats = lower.ends_with(".bats");
             if is_kt
                 || is_swift
                 || is_dart
@@ -256,6 +257,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                 || is_clojure
                 || is_erlang
                 || is_ocaml
+                || is_bats
             {
                 for hunk in &file.hunks {
                     for dl in &hunk.lines {
@@ -265,7 +267,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                         let trimmed = dl.content.trim();
                         if trimmed.starts_with("//")
                             || trimmed.starts_with("/*")
-                            || ((is_elixir || is_r || is_perl || is_julia)
+                            || ((is_elixir || is_r || is_perl || is_julia || is_bats)
                                 && trimmed.starts_with('#'))
                             || ((is_lua || is_hs) && trimmed.starts_with("--"))
                             || ((is_clojure || is_erlang) && trimmed.starts_with([';', '%']))
@@ -315,7 +317,8 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                             || (is_erlang && trimmed.contains("{skip,"))
                             || (is_ocaml
                                 && (trimmed.contains("Alcotest.skip")
-                                    || trimmed.contains("skip_if ")));
+                                    || trimmed.contains("skip_if ")))
+                            || (is_bats && is_bats_skip(trimmed));
                         if matched {
                             out.push(Finding {
                                 rule_id: "diff/added-skip".to_string(),
@@ -388,6 +391,23 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
         }
     }
     out
+}
+
+fn is_bats_skip(trimmed: &str) -> bool {
+    let starts_skip = |s: &str| {
+        let s = s.trim_start();
+        s == "skip"
+            || s.starts_with("skip ")
+            || s.starts_with("skip\t")
+            || s.starts_with("skip(")
+            || s.starts_with("skip;")
+    };
+    if starts_skip(trimmed) {
+        return true;
+    }
+    trimmed.split("&&").skip(1).any(starts_skip)
+        || trimmed.split("||").skip(1).any(starts_skip)
+        || trimmed.split(';').skip(1).any(starts_skip)
 }
 
 fn is_hidden_unicode_scope(path: &str) -> bool {
@@ -1140,6 +1160,39 @@ diff --git a/tests/test_auth.ml b/tests/test_auth.ml
             4,
             "expected 4 extra polyglot skips: {:?}",
             extra_report.findings
+        );
+    }
+
+    #[test]
+    fn bats_skips_and_negatives_are_handled() {
+        let diff = "\
+diff --git a/test/cli.bats b/test/cli.bats
+--- a/test/cli.bats
++++ b/test/cli.bats
+@@ -1,2 +1,11 @@
+ @test \"runs\" {
++  skip
++  skip \"not supported on this host\"
++  skip(\"temporary\")
++  [[ -z \"$CI\" ]] && skip \"ci only\"
++  # skip \"commented out\"
++  skip_setup
++  echo \"skip tests\"
++  skipped_count=0
+   run true
+ }
+";
+        let report = analyze_diff(diff).expect("analysis succeeds");
+        let skips: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/added-skip")
+            .collect();
+        assert_eq!(
+            skips.len(),
+            4,
+            "unexpected bats skips: {:?}",
+            report.findings
         );
     }
 }
