@@ -211,6 +211,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let is_known_unsupported_test_ext = [
                 ".dart", ".swift", ".kt", ".kts", ".m", ".mm", ".scala", ".ex", ".exs", ".zig",
                 ".lua", ".hs", ".r", ".t", ".jl", ".clj", ".cljs", ".erl", ".ml", ".bats",
+                ".groovy",
             ]
             .iter()
             .any(|ext| lower.ends_with(ext));
@@ -243,6 +244,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let is_erlang = lower.ends_with(".erl");
             let is_ocaml = lower.ends_with(".ml");
             let is_bats = lower.ends_with(".bats");
+            let is_groovy = lower.ends_with(".groovy");
             if is_kt
                 || is_swift
                 || is_dart
@@ -258,6 +260,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                 || is_erlang
                 || is_ocaml
                 || is_bats
+                || is_groovy
             {
                 for hunk in &file.hunks {
                     for dl in &hunk.lines {
@@ -318,7 +321,8 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                             || (is_ocaml
                                 && (trimmed.contains("Alcotest.skip")
                                     || trimmed.contains("skip_if ")))
-                            || (is_bats && is_bats_skip(trimmed));
+                            || (is_bats && is_bats_skip(trimmed))
+                            || (is_groovy && is_groovy_spock_skip(trimmed));
                         if matched {
                             out.push(Finding {
                                 rule_id: "diff/added-skip".to_string(),
@@ -408,6 +412,22 @@ fn is_bats_skip(trimmed: &str) -> bool {
     trimmed.split("&&").skip(1).any(starts_skip)
         || trimmed.split("||").skip(1).any(starts_skip)
         || trimmed.split(';').skip(1).any(starts_skip)
+}
+
+fn is_groovy_spock_skip(trimmed: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix('@') else {
+        return false;
+    };
+    let rest = rest.strip_prefix("spock.lang.").unwrap_or(rest);
+    ["IgnoreIf", "Ignore", "PendingFeature"]
+        .iter()
+        .any(|ann| match rest.strip_prefix(ann) {
+            Some(after) => after
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_'),
+            None => false,
+        })
 }
 
 fn is_hidden_unicode_scope(path: &str) -> bool {
@@ -1192,6 +1212,39 @@ diff --git a/test/cli.bats b/test/cli.bats
             skips.len(),
             4,
             "unexpected bats skips: {:?}",
+            report.findings
+        );
+    }
+
+    #[test]
+    fn groovy_spock_skips_and_negatives_are_handled() {
+        let diff = "\
+diff --git a/src/test/groovy/ParserSpec.groovy b/src/test/groovy/ParserSpec.groovy
+--- a/src/test/groovy/ParserSpec.groovy
++++ b/src/test/groovy/ParserSpec.groovy
+@@ -1,2 +1,11 @@
+ class ParserSpec extends Specification {
++    @Ignore(\"flaky on CI\")
++    @IgnoreIf({ os.windows })
++    @PendingFeature
++    @spock.lang.PendingFeature(reason = \"not ready\")
++    // @Ignore(\"commented\")
++    /* @IgnoreIf({ true }) */
++    @IgnoreCase
++    def msg = \"@Ignore\"
+     def \"works\"() { expect: true }
+ }
+";
+        let report = analyze_diff(diff).expect("analysis succeeds");
+        let skips: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/added-skip")
+            .collect();
+        assert_eq!(
+            skips.len(),
+            4,
+            "unexpected groovy/spock skips: {:?}",
             report.findings
         );
     }
