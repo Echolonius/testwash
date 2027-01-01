@@ -360,6 +360,8 @@ pub fn is_test_path(path: &str) -> bool {
         || filename.ends_with("_tests.erl")
         || filename.ends_with("_suite.erl")
         || filename.ends_with(".bats")
+        || filename.ends_with("test.fs")
+        || filename.ends_with("tests.fs")
         || (lower.starts_with("t/") || lower.contains("/t/")) && filename.ends_with(".t")
         || filename.ends_with("_test.cc")
         || filename.ends_with("_test.cpp")
