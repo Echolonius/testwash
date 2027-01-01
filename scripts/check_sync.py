@@ -29,6 +29,23 @@ def extract_cargo_version() -> str:
     return m.group(1)
 
 
+def extract_language_count() -> int:
+    text = read_text("src/model.rs")
+    m = re.search(r"pub enum Language\s*\{(.*?)\}", text, re.DOTALL)
+    if not m:
+        raise RuntimeError("Could not find pub enum Language in src/model.rs")
+    variants = re.findall(r"^\s*([A-Z][A-Za-z0-9]*)\s*,", m.group(1), re.MULTILINE)
+    js_ts_family = {"JavaScript", "TypeScript", "Tsx"}
+    grouped = {
+        ("JavaScript/TypeScript" if v in js_ts_family else v)
+        for v in variants
+        if v != "Yaml"
+    }
+    if not grouped:
+        raise RuntimeError("No language variants found in pub enum Language")
+    return len(grouped)
+
+
 def main() -> int:
     errors: list[str] = []
     version = extract_cargo_version()
@@ -130,6 +147,7 @@ def main() -> int:
     # 6. Lossless TRANSPARENCY.md self-verification (rule count, source map, zero network deps)
     rules_rs = read_text("src/rules.rs")
     rule_count = len(re.findall(r"^\s+RuleMeta\s*\{", rules_rs, re.MULTILINE))
+    lang_count = extract_language_count()
     transparency = read_text("TRANSPARENCY.md")
     tp_marker = "testwash:transparency-policy mode=self-verified source=Cargo.toml,src/rules.rs,src/"
     for rel in ("TRANSPARENCY.md", "AGENTS.md"):
@@ -139,10 +157,39 @@ def main() -> int:
         errors.append(f"TRANSPARENCY.md rule count out of sync (expected {rule_count} rules)")
     if f"**{rule_count} toggleable**" not in readme:
         errors.append(f"README.md rule count out of sync (expected {rule_count} toggleable)")
+    if readme.count(f"**{lang_count} + CI & configs**") < 2:
+        errors.append(
+            f"README.md language count out of sync (expected at least two '**{lang_count} + CI & configs**' entries)"
+        )
+    if f"View all {rule_count} rules across {lang_count} languages," not in readme:
+        errors.append(
+            f"README.md rules summary heading out of sync (expected {rule_count} rules across {lang_count} languages)"
+        )
+    for m in re.finditer(r"\b(\d+) \+ CI\b", readme):
+        if int(m.group(1)) != lang_count:
+            errors.append(
+                f"README.md has stale language count '{m.group(0)}' (expected {lang_count} + CI)"
+            )
+    for m in re.finditer(r"View all (\d+) rules across (\d+) languages", readme):
+        if int(m.group(1)) != rule_count or int(m.group(2)) != lang_count:
+            errors.append(
+                f"README.md has stale summary count '{m.group(0)}' (expected {rule_count} rules across {lang_count} languages)"
+            )
     if f"**{rule_count} toggleable rules**" not in roadmap:
         errors.append(f"ROADMAP.md rule count out of sync (expected {rule_count} toggleable rules)")
     if f"{rule_count} toggleable rules" not in status:
         errors.append(f"docs/STATUS.md rule count out of sync (expected {rule_count} toggleable rules)")
+    if f"({rule_count} rules " not in status:
+        errors.append(f"docs/STATUS.md snapshot rule count out of sync (expected ({rule_count} rules ...)")
+    if f"**Languages ({lang_count} + CI/build configs):**" not in status:
+        errors.append(
+            f"docs/STATUS.md language count out of sync (expected {lang_count} + CI/build configs)"
+        )
+    for m in re.finditer(r"\b(\d+) \+ CI(?:/build)?\b", status):
+        if int(m.group(1)) != lang_count:
+            errors.append(
+                f"docs/STATUS.md has stale language count '{m.group(0)}' (expected {lang_count} + CI)"
+            )
     if f"Formula/testwash.rb" in status and f"synced to published `v{version}`" not in status:
         errors.append(f"docs/STATUS.md Homebrew version out of sync (expected v{version})")
     if f"<strong>{rule_count} rules</strong>" not in index_html:
@@ -205,7 +252,10 @@ def main() -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    print(f"Sync check passed: v{version}, {adv} adversarial + {real} real = {total} benchmark entries.")
+    print(
+        f"Sync check passed: v{version}, {lang_count} languages, {rule_count} rules, "
+        f"{adv} adversarial + {real} real = {total} benchmark entries."
+    )
     return 0
 
 
