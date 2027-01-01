@@ -210,7 +210,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let lower = path.to_ascii_lowercase();
             let is_known_unsupported_test_ext = [
                 ".dart", ".swift", ".kt", ".kts", ".m", ".mm", ".scala", ".ex", ".exs", ".zig",
-                ".lua", ".hs", ".r", ".t", ".jl", ".clj", ".cljs", ".erl", ".ml", ".bats",
+                ".lua", ".hs", ".r", ".t", ".jl", ".clj", ".cljs", ".erl", ".ml", ".bats", ".fs",
             ]
             .iter()
             .any(|ext| lower.ends_with(ext));
@@ -243,6 +243,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
             let is_erlang = lower.ends_with(".erl");
             let is_ocaml = lower.ends_with(".ml");
             let is_bats = lower.ends_with(".bats");
+            let is_fsharp = lower.ends_with(".fs");
             if is_kt
                 || is_swift
                 || is_dart
@@ -258,6 +259,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                 || is_erlang
                 || is_ocaml
                 || is_bats
+                || is_fsharp
             {
                 for hunk in &file.hunks {
                     for dl in &hunk.lines {
@@ -272,6 +274,7 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                             || ((is_lua || is_hs) && trimmed.starts_with("--"))
                             || ((is_clojure || is_erlang) && trimmed.starts_with([';', '%']))
                             || (is_ocaml && trimmed.starts_with("(*"))
+                            || (is_fsharp && trimmed.starts_with("(*"))
                         {
                             continue;
                         }
@@ -318,7 +321,8 @@ fn collect_diff_hygiene_findings(files: &[FileDiff]) -> Vec<Finding> {
                             || (is_ocaml
                                 && (trimmed.contains("Alcotest.skip")
                                     || trimmed.contains("skip_if ")))
-                            || (is_bats && is_bats_skip(trimmed));
+                            || (is_bats && is_bats_skip(trimmed))
+                            || (is_fsharp && is_fsharp_skip(trimmed));
                         if matched {
                             out.push(Finding {
                                 rule_id: "diff/added-skip".to_string(),
@@ -408,6 +412,35 @@ fn is_bats_skip(trimmed: &str) -> bool {
     trimmed.split("&&").skip(1).any(starts_skip)
         || trimmed.split("||").skip(1).any(starts_skip)
         || trimmed.split(';').skip(1).any(starts_skip)
+}
+
+fn is_fsharp_skip(trimmed: &str) -> bool {
+    if !trimmed.starts_with("[<") {
+        return false;
+    }
+    let inner = trimmed.trim_start_matches("[<");
+    let Some(end) = inner.find(">]") else {
+        return false;
+    };
+    inner[..end].split(';').any(|attr| {
+        let attr = attr.trim();
+        let Some(open) = attr.find('(') else {
+            return false;
+        };
+        let Some(close) = attr.rfind(')') else {
+            return false;
+        };
+        if close <= open {
+            return false;
+        }
+        let name = attr[..open].trim().rsplit('.').next().unwrap_or("");
+        if name != "Fact" && name != "Theory" {
+            return false;
+        }
+        attr[open + 1..close]
+            .split(',')
+            .any(|arg| arg.split_once('=').is_some_and(|(k, _)| k.trim() == "Skip"))
+    })
 }
 
 fn is_hidden_unicode_scope(path: &str) -> bool {
@@ -1192,6 +1225,39 @@ diff --git a/test/cli.bats b/test/cli.bats
             skips.len(),
             4,
             "unexpected bats skips: {:?}",
+            report.findings
+        );
+    }
+
+    #[test]
+    fn fsharp_skips_and_negatives_are_handled() {
+        let diff = "\
+diff --git a/tests/ParserTests.fs b/tests/ParserTests.fs
+--- a/tests/ParserTests.fs
++++ b/tests/ParserTests.fs
+@@ -1,2 +1,11 @@
+ module ParserTests
++[<Fact(Skip = \"flaky on CI\")>]
++[<Theory(Skip=\"pending fix\")>]
++[<Xunit.Fact(DisplayName = \"foo\", Skip = \"disabled\")>]
++[<Fact; Trait(\"k\", \"v\"); Theory(Skip = \"multi\")>]
++(* [<Fact(Skip = \"commented\")>] *)
++// [<Theory(Skip = \"commented\")>]
++[<Fact>]
++[<Fact(DisplayName = \"Skip test\")>]
++let msg = \"[<Fact(Skip = \\\"not an attr\\\")>]\"
+ let ok = true
+";
+        let report = analyze_diff(diff).expect("analysis succeeds");
+        let skips: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "diff/added-skip")
+            .collect();
+        assert_eq!(
+            skips.len(),
+            4,
+            "unexpected fsharp skips: {:?}",
             report.findings
         );
     }
