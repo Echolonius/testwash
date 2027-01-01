@@ -229,7 +229,7 @@ fn should_skip_path(path: &str) -> bool {
     let is_heuristic_test = is_test_path(path)
         && [
             ".kt", ".kts", ".swift", ".dart", ".scala", ".ex", ".exs", ".zig", ".lua", ".r", ".hs",
-            ".t", ".pl", ".jl", ".clj", ".cljs", ".erl", ".ml",
+            ".t", ".pl", ".jl", ".clj", ".cljs", ".erl", ".ml", ".bats",
         ]
         .iter()
         .any(|ext| lower.ends_with(ext));
